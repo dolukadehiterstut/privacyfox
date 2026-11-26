@@ -198,10 +198,17 @@ class HelperServer:
                 "Firefox was not found; set PRIVACYFOX_FIREFOX or install firefox"
             )
 
+        req_verify = payload.get("require_verification")
+        require_verification = (
+            bool(req_verify)
+            if isinstance(req_verify, bool)
+            else self.settings.require_verification
+        )
+
         verifier_xpi: Path | None = None
         if self.settings.verifier_xpi.is_file():
             verifier_xpi = self.settings.verifier_xpi
-        elif self.settings.require_verification:
+        elif require_verification:
             raise HelperError(
                 f"verification is required but {self.settings.verifier_xpi} is missing"
             )
@@ -218,7 +225,7 @@ class HelperServer:
             verifier_xpi=verifier_xpi,
             verifier_sha256=_sidecar_sha256(verifier_xpi),
             native_host_path=self.settings.native_host_path,
-            require_verification=self.settings.require_verification,
+            require_verification=require_verification,
             require_signature=True,
             mount_profile=True,
         )

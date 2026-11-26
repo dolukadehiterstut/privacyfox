@@ -237,12 +237,17 @@ class HelperClient:
     def ping(self) -> dict[str, Any]:
         return _as_dict(self.request("ping"), "ping")
 
-    def start_session(self, profile: str, environment: Mapping[str, str]) -> dict[str, Any]:
-        payload = self.request(
-            "start",
-            {"profile": profile, "environment": dict(environment)},
-            timeout=15.0,
-        )
+    def start_session(
+        self,
+        profile: str,
+        environment: Mapping[str, str],
+        *,
+        require_verification: bool | None = None,
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = {"profile": profile, "environment": dict(environment)}
+        if require_verification is not None:
+            data["require_verification"] = require_verification
+        payload = self.request("start", data, timeout=15.0)
         return _as_dict(payload, "start")
 
     def stop_session(self) -> dict[str, Any]:

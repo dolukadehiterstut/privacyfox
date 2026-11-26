@@ -348,7 +348,11 @@ class MainWindow(QMainWindow):
         self._set_local_status(
             SessionState.PREPARING, "Waiting for the privileged helper…"
         )
-        self.bridge.start_session(profile.slug, display_environment())
+        self.bridge.start_session(
+            profile.slug,
+            display_environment(),
+            require_verification=self._require_verification,
+        )
 
     def _on_stop(self) -> None:
         self._log("Stopping the session and closing the kill switch.")

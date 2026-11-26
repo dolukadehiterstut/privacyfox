@@ -96,7 +96,9 @@ def _cmd_start(args: argparse.Namespace) -> int:
     interrupted = False
     try:
         client.start()
-        client.start_session(profile.slug, environment)
+        client.start_session(
+            profile.slug, environment, require_verification=settings.require_verification
+        )
         deadline = (
             None if args.timeout <= 0 else time.monotonic() + args.timeout
         )
