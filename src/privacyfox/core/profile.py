@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +45,79 @@ from privacyfox.models import ExtensionProfile, SessionPaths
 
 _LOG = logging.getLogger(__name__)
 
+
+FINGERPRINT_PERSONAS: dict[str, dict[str, str]] = {
+    "firefox-linux": {
+        "label": "Firefox / Linux",
+        "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0",
+        "platform": "Linux x86_64",
+        "oscpu": "Linux x86_64",
+        "appversion": "5.0 (X11)",
+    },
+    "firefox-windows": {
+        "label": "Firefox / Windows",
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
+        "platform": "Win32",
+        "oscpu": "Windows NT 10.0; Win64; x64",
+        "appversion": "5.0 (Windows)",
+    },
+    "firefox-macos": {
+        "label": "Firefox / macOS",
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0",
+        "platform": "MacIntel",
+        "oscpu": "Intel Mac OS X 10.15",
+        "appversion": "5.0 (Macintosh)",
+    },
+    "chrome-windows": {
+        "label": "Chrome / Windows",
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "platform": "Win32",
+        "oscpu": "Windows NT 10.0; Win64; x64",
+        "appversion": "5.0 (Windows)",
+    },
+    "chrome-macos": {
+        "label": "Chrome / macOS",
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "platform": "MacIntel",
+        "oscpu": "Intel Mac OS X 10.15",
+        "appversion": "5.0 (Macintosh)",
+    },
+    "chrome-linux": {
+        "label": "Chrome / Linux",
+        "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "oscpu": "Linux x86_64",
+        "appversion": "5.0 (X11)",
+    },
+    "edge-windows": {
+        "label": "Edge / Windows",
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        "platform": "Win32",
+        "oscpu": "Windows NT 10.0; Win64; x64",
+        "appversion": "5.0 (Windows)",
+    },
+    "safari-macos": {
+        "label": "Safari / macOS",
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        "platform": "MacIntel",
+        "oscpu": "Intel Mac OS X 10.15",
+        "appversion": "5.0 (Macintosh)",
+    },
+    "zen-linux": {
+        "label": "Zen / Linux",
+        "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
+        "platform": "Linux x86_64",
+        "oscpu": "Linux x86_64",
+        "appversion": "5.0 (X11)",
+    },
+    "zen-windows": {
+        "label": "Zen / Windows",
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
+        "platform": "Win32",
+        "oscpu": "Windows NT 10.0; Win64; x64",
+        "appversion": "5.0 (Windows)",
+    },
+}
 _PROTECTED_FILES = ("user.js", "policies.json")
 
 
@@ -61,6 +135,7 @@ class SessionProfile:
     require_verifier: bool = True
     require_signature: bool = True
     native_host_path: Path = SYSTEM_VERIFIER_HOST
+    fingerprint_persona: str = "random"
     mounts_path: Path = Path("/proc/self/mountinfo")
     _mounted: bool = field(default=False, init=False)
 
@@ -302,12 +377,20 @@ class SessionProfile:
             fh.write(extra)
 
     def _randomize_fingerprint(self) -> None:
-        """Apply strong fingerprint defense; RFP provides a consistent fake profile."""
+        """Apply fingerprint persona with coherent overrides."""
         user_js = self.paths.profile / "user.js"
+        persona_key = (self.fingerprint_persona or "random").strip().lower()
+        if persona_key == "random":
+            persona_key = random.choice(["firefox-linux", "firefox-windows", "firefox-macos"])
+        persona = FINGERPRINT_PERSONAS.get(persona_key) or FINGERPRINT_PERSONAS["firefox-linux"]
+        label = persona.get("label", persona_key)
+
+        # RFP ignores UA override; disable RFP so persona UA/platform apply.
+        # Keep FPP and hardening to reduce fingerprint surface.
         lines = [
-            "\n// privacyFox fingerprint defense\n",
-            'user_pref("privacy.resistFingerprinting", true);\n',
-            'user_pref("privacy.resistFingerprinting.letterboxing", true);\n',
+            f"\n// privacyFox fingerprint persona: {label}\n",
+            'user_pref("privacy.resistFingerprinting", false);\n',
+            'user_pref("privacy.resistFingerprinting.letterboxing", false);\n',
             'user_pref("privacy.fingerprintingProtection", true);\n',
             'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
             'user_pref("webgl.disabled", true);\n',
@@ -315,6 +398,10 @@ class SessionProfile:
             'user_pref("network.http.referer.XOriginPolicy", 2);\n',
             'user_pref("network.http.referer.XOriginTrimmingPolicy", 2);\n',
             'user_pref("device.sensors.enabled", false);\n',
+            f'user_pref("general.useragent.override", "{persona["ua"]}");\n',
+            f'user_pref("general.platform.override", "{persona["platform"]}");\n',
+            f'user_pref("general.oscpu.override", "{persona["oscpu"]}");\n',
+            f'user_pref("general.appversion.override", "{persona["appversion"]}");\n',
         ]
         with user_js.open("a", encoding="utf-8") as fh:
             fh.writelines(lines)
@@ -323,12 +410,14 @@ class SessionProfile:
         if homepage.is_file():
             try:
                 html = homepage.read_text(encoding="utf-8")
-                note = "Fingerprint defense active (RFP + letterboxing + FPP). Websites see a common spoofed profile, not your real fingerprint. Use 'New fingerprint' in the helper to restart with a fresh session identity."
+                note = (
+                    f"Fingerprint persona: {label}. Spoofed coherent UA/platform is active. "
+                    "Use New fingerprint in helper to restart with a fresh session identity."
+                )
                 for old in [
+                    "Fingerprint defense active (RFP + letterboxing + FPP). Websites see a common spoofed profile, not your real fingerprint. Use \"New fingerprint\" in the privacyFox helper to restart with a fresh session identity.",
                     "Spoofed consistent fingerprint active (RFP + letterboxing). Websites see a common fake profile, not your real fingerprint.",
                     "Coherent spoofed fingerprint active (per session). Use 'New fingerprint' in helper to restart with a new identity.",
-                    "Per-session fingerprint randomization is active. Restart privacyFox for a new real browser-level fingerprint.",
-                    'Per-session fingerprint randomization is active. "New fingerprint" previews a value here; restart privacyFox for a new real browser-level fingerprint. Per-website fingerprint rotation is not guaranteed.',
                 ]:
                     html = html.replace(old, note)
                 if 'id="fp-reset"' not in html:

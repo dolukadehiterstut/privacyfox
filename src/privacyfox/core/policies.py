@@ -349,8 +349,6 @@ POLICY_LOCKED_PREFERENCES: tuple[str, ...] = (
     "network.trr.mode",
     "places.history.enabled",
     "privacy.firstparty.isolate",
-    "privacy.resistFingerprinting",
-    "privacy.resistFingerprinting.letterboxing",
     "privacy.spoof_english",
     "toolkit.telemetry.enabled",
     "webgl.disabled",

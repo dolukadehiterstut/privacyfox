@@ -204,6 +204,8 @@ class HelperServer:
             if isinstance(req_verify, bool)
             else self.settings.require_verification
         )
+        fp_persona = payload.get("fingerprint_persona")
+        fingerprint_persona = fp_persona if isinstance(fp_persona, str) and fp_persona else "random"
 
         verifier_xpi: Path | None = None
         if self.settings.verifier_xpi.is_file():
@@ -228,6 +230,7 @@ class HelperServer:
             require_verification=require_verification,
             require_signature=True,
             mount_profile=True,
+            fingerprint_persona=fingerprint_persona,
         )
         session = Session(request, on_status=self._emit_status, runner=self.runner)
         self._session = session

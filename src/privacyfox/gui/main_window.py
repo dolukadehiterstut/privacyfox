@@ -10,6 +10,7 @@ from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
@@ -30,6 +31,7 @@ from PyQt6.QtWidgets import (
 from privacyfox import VERSION
 from privacyfox.config import ProfileCatalog, Settings
 from privacyfox.core.doctor import DoctorReport, run_checks
+from privacyfox.core.profile import FINGERPRINT_PERSONAS
 from privacyfox.gui import theme
 from privacyfox.gui.bridge import HelperBridge
 from privacyfox.gui.widgets import Card, Field, LogView, ProfileRow, StatusPill
@@ -202,6 +204,19 @@ class MainWindow(QMainWindow):
         controls_layout.setContentsMargins(0, 0, 0, 0)
         controls_layout.setSpacing(6)
 
+        persona_label = QLabel("Fingerprint persona", controls)
+        persona_label.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
+        controls_layout.addWidget(persona_label)
+        self.persona_combo = QComboBox(controls)
+        self.persona_combo.addItem("Random (Firefox)", "random")
+        for key, persona in FINGERPRINT_PERSONAS.items():
+            self.persona_combo.addItem(persona["label"], key)
+        self.persona_combo.setToolTip(
+            "Choose a spoofed browser/OS persona. Firefox personas are most coherent; "
+            "other browser UAs may have detectable engine mismatches."
+        )
+        controls_layout.addWidget(self.persona_combo)
+
         self.start_button = QPushButton("Start protected session", controls)
         self.start_button.setObjectName("Primary")
         self.start_button.setMinimumHeight(36)
@@ -355,10 +370,12 @@ class MainWindow(QMainWindow):
         self._set_local_status(
             SessionState.PREPARING, "Waiting for the privileged helper…"
         )
+        persona = self.persona_combo.currentData()
         self.bridge.start_session(
             profile.slug,
             display_environment(),
             require_verification=self._require_verification,
+            fingerprint_persona=str(persona) if persona else "random",
         )
 
     def _on_stop(self) -> None:
@@ -421,10 +438,12 @@ class MainWindow(QMainWindow):
             if profile is not None:
                 self._log(f"Starting fresh session for {profile.name} with a new fingerprint.")
                 self._set_local_status(SessionState.PREPARING, "Restarting for new fingerprint…")
+                persona = self.persona_combo.currentData()
                 self.bridge.start_session(
                     profile.slug,
                     display_environment(),
                     require_verification=self._require_verification,
+                    fingerprint_persona=str(persona) if persona else "random",
                 )
                 return
         self.start_button.setEnabled(can_start and self.profile_list.count() > 0)
@@ -445,6 +464,7 @@ class MainWindow(QMainWindow):
         else:
             self.leak_button.setToolTip("")
         self.profile_list.setEnabled(can_start)
+        self.persona_combo.setEnabled(can_start)
         if snapshot.state is SessionState.PROTECTED:
             self._log(f"Session protected via {snapshot.exit_ip or 'unknown exit'}.")
         elif snapshot.state is SessionState.ERROR:

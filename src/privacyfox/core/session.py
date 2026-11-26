@@ -68,6 +68,7 @@ class SessionRequest:
     require_verification: bool = True
     require_signature: bool = True
     mount_profile: bool = True
+    fingerprint_persona: str = "random"
 
 
 class Session:
@@ -253,6 +254,7 @@ class Session:
             require_verifier=request.require_verification,
             require_signature=request.require_signature,
             native_host_path=request.native_host_path,
+            fingerprint_persona=request.fingerprint_persona,
         )
         self._profile_session = profile_session
         profile_session.prepare(mount=request.mount_profile)
