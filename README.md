@@ -1,233 +1,500 @@
 # privacyFox
 
-privacyFox launches Firefox inside a dedicated Linux network namespace whose
-egress is default-deny. The only traffic that can leave the namespace is
-traffic to the VPN extension's pinned endpoints, and the browser is only
-declared *protected* after a companion extension proves that its exit address
-differs from the host's real address.
+privacyFox is a **privacy-focused Firefox launcher for Linux** (Arch-first) that runs Firefox inside a **dedicated network namespace** with a **default-drop kill switch**. It is built for people who want a practical, transparent “browser VPN” workflow with strong local isolation, ephemeral profiles, and honest security boundaries.
 
-It is a desktop launcher for Arch Linux, written in Python 3.11+ and PyQt6.
-It is not a system VPN, it does not create a TUN device, and it does not
-pretend that a browser extension is equivalent to WireGuard.
+> **Important:** privacyFox is **not a system VPN**. It routes and constrains the launched Firefox session through an extension-based VPN/proxy workflow inside an isolated netns. Other apps on your system are not protected by it.
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│ host                                                         │
-│                                                              │
-│  GUI (unprivileged) ──pkexec──▶ helper (root)                │
-│                                   │                          │
-│                                   ├─ netns pf-<id>           │
-│                                   │    └─ nft: default drop │
-│                                   ├─ veth pfh-/pfv-          │
-│                                   ├─ host guard + masquerade │
-│                                   └─ tmpfs profile (noswap)  │
-│                                                              │
-│  Firefox (unprivileged, inside netns)                        │
-│    ├─ VPN extension  ──▶ pinned proxy endpoints              │
-│    └─ verifier ext.  ──▶ native host ──▶ verification.json   │
-└──────────────────────────────────────────────────────────────┘
-```
+---
 
-## What it protects against
+## Why privacyFox?
 
-- **Traffic outside the tunnel.** The namespace has a default-drop output
-  chain. Even if the extension crashes or disables its proxy, Firefox cannot
-  reach the internet directly. The host-side guard repeats the same policy for
-  the veth pair, so a mistake in one layer does not open a path.
-- **DNS leaks.** The namespace has no resolver. Required names are resolved on
-  the host before lockdown, pinned in a generated `/etc/hosts`, and
-  `/etc/resolv.conf` is replaced with a comment-only file. Port 53 is dropped
-  even to allowed addresses.
-- **IPv6 leaks.** IPv6 is disabled in the namespace and explicitly dropped by
-  the output chain.
-- **Persistent browser state.** The profile lives on a private tmpfs mounted
-  with `noswap`. History, cache, session restore, form data, downloads and
-  telemetry are disabled. Teardown unmounts the tmpfs, discarding every byte.
-- **A silent tunnel failure.** A small signed verifier extension asks public
-  IP-echo endpoints for the browser's exit address through the tunnel. The
-  session is declared protected only if that address is public, IPv4, and
-  different from the host's measured real address.
+Most “browser VPN” setups fail in messy ways: DNS leaks, IPv6 leaks, proxy bypasses, persistent browser state, or silent tunnel failures. privacyFox treats those as engineering problems:
 
-## What it does not protect against
+- **Fail closed**: if the tunnel is not verified, the session is not trusted.
+- **Ephemeral by default**: profile lives in tmpfs and is torn down after use.
+- **Inspectable**: plain Python, nftables rules, YAML profiles, tests, docs.
+- **Honest**: clear threat model and limitations — no magic anonymity claims.
 
-- **A malicious or compromised VPN extension.** The extension runs inside
-  Firefox with the privileges Firefox gives it. privacyFox pins its digest and
-  disables its updates, but it cannot audit the extension's behaviour.
-- **A hostile local root user.** The helper runs as root and the host is
-  trusted. privacyFox is not a sandbox against the machine's administrator.
-- **Website fingerprinting at the network level.** Traffic analysis can still
-  infer which sites you visit, even through a proxy.
-- **Kernel or Firefox exploits.** The namespace is a network boundary, not a
-  full security sandbox.
-- **A VPN provider that logs.** The exit address proves the tunnel exists; it
-  says nothing about the provider's logging policy.
+---
 
-Read [THREAT-MODEL.md](THREAT-MODEL.md) before relying on this for anything
-sensitive.
+## Features
 
-## Requirements
+### Network & Kill Switch
+- **Dedicated network namespace** per session (`pf-<id>`).
+- **Default-drop nftables egress**: only pinned VPN/proxy endpoints/ports allowed.
+- **Host-side guard rules** on the veth pair as a second layer.
+- **DNS leak protection**: no resolver in namespace; hostnames resolved before lockdown and pinned in `/etc/hosts`; port 53 blocked.
+- **IPv6 leak protection**: IPv6 disabled in namespace and dropped by firewall rules.
+- **Fail-closed verification**: session becomes protected only after exit IP differs from real IP.
 
-- Arch Linux (or another distribution with nftables and network namespaces)
-- Linux 6.5 or newer for `tmpfs noswap`
-- Python 3.11+
-- `iproute2`, `nftables`, `util-linux` (`setpriv`, `mount`), `polkit`
-- Firefox 128 or newer
-- PyQt6
+### Browser Privacy & Fingerprinting
+- **Ephemeral tmpfs profile** (noswap) — no persistent history/cache/session restore on disk.
+- **Hardened Firefox preferences/policies**: telemetry, safe browsing remote features, disk cache, history, and other leaky defaults disabled where appropriate.
+- **Fingerprint persona selector** in GUI:
+  - `Random (Firefox)` (coherent, recommended)
+  - Firefox: Linux / Windows / macOS
+  - Chrome: Linux / Windows / macOS
+  - Edge: Windows
+  - Safari: macOS
+  - Zen: Linux / Windows
+- **New fingerprint button**: restarts session with a fresh ephemeral identity (and new random Firefox persona when Random is selected).
+- **Anti-fingerprinting hardening**: Fingerprinting Protection (FPP), WebGL disabled, WebAudio disabled, referer trimming, device sensors disabled, etc.
+- **Honest caveat**: spoofing a non-Firefox browser UA from Firefox can create engine-level mismatches detectable by advanced fingerprinting.
 
-The `privacyfox doctor` command checks all of these and explains how to fix
-anything that is missing.
+### GUI & UX
+- **PyQt6 desktop GUI** (no Electron/web UI).
+- Profile selector, Start/Stop, Leak test, status pill.
+- **Origin IP / Exit IP** display (Origin IP hidden by default with eye toggle).
+- **New fingerprint** button in helper.
+- Diagnostics/log view (in-memory, no disk logging by default).
+- In-session privacyFox homepage with exit IP check, fingerprint snapshot, burner mail/SMS links, and OPSEC resources.
 
-## Install
+### Extensions & Profiles
+- **Extension-based VPN profiles** via YAML.
+- Bundled/pinned profile support (e.g., 1VPN profile included in repo data).
+- **Pinned XPI digest + add-on ID checks** before install.
+- Extensions requiring account or manual connect are rejected by schema (by design).
+- Bundled privacy extensions: uBlock Origin, privacyFox inspector (internal).
 
-### From the AUR/package
+### Security Model
+- **Root only for privileged network/setup tasks** via `pkexec`/polkit helper.
+- **Firefox runs unprivileged** as the desktop user.
+- **No credentials persisted** by privacyFox.
+- **In-memory logging** by default; diagnostics can be copied manually.
 
-```sh
-makepkg -si
-```
+---
 
-The package creates `/etc/firefox/policies`, `/run/netns`,
-`/run/privacyfox`, installs the helper, the native-messaging host, the Polkit
-action and the desktop entry.
+## Quick Start (from source)
 
-### From a source checkout
+```bash
+git clone https://github.com/dolukadehiterstut/privacyfox.git
+cd privacyfox
 
-```sh
 python -m venv .venv
 .venv/bin/pip install -e .
-scripts/install-dev.sh          # asks for sudo once
-export PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper
-export PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host
+
+# Install helper/polkit/native host (asks for sudo once)
+scripts/install-dev.sh
+
+# Run doctor
+PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper \
+PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host \
+PRIVACYFOX_REQUIRE_VERIFICATION=0 \
 .venv/bin/privacyfox doctor
 ```
 
-`install-dev.sh` installs a wrapper that runs the helper from this checkout and
-a matching Polkit action, so `pkexec` can start it without a packaged build.
-If you do not have a signed verifier XPI yet, also set
-`PRIVACYFOX_REQUIRE_VERIFICATION=0` for lab sessions. Never use that setting
-for real browsing: it removes the only proof that the tunnel works.
+Start GUI:
 
-## Add an extension profile
+```bash
+PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper \
+PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host \
+PRIVACYFOX_REQUIRE_VERIFICATION=0 \
+.venv/bin/privacyfox gui
+```
 
-privacyFox ships no VPN extension. Pick a free, no-account, auto-connect
-extension, download its signed XPI, and write a profile:
+> `PRIVACYFOX_REQUIRE_VERIFICATION=0` is for **dev/lab** use when a signed verifier flow is unavailable. It removes leak-test proof. **Do not use for real sensitive browsing.**
 
-```sh
-mkdir -p ~/.config/privacyfox/extensions
-cp /usr/share/privacyfox/extensions/example.yaml.template \
-   ~/.config/privacyfox/extensions/my-vpn.yaml
-$EDITOR ~/.config/privacyfox/extensions/my-vpn.yaml
+---
+
+## Requirements
+
+- **Linux** (Arch Linux target; other distros possible with equivalent deps)
+- **Kernel/features**: network namespaces, nftables; Linux 6.5+ recommended for `tmpfs noswap`
+- **Python** 3.11+
+- **Firefox** 128+
+- **System packages**: `iproute2`, `nftables`, `util-linux` (`setpriv`, `mount`), `polkit`
+- **Python deps**: `PyQt6`, `PyYAML`
+
+Check everything with:
+
+```bash
+privacyfox doctor
+```
+
+---
+
+## Installation
+
+### A) Arch Linux / packaging (recommended for end users)
+
+The repo includes packaging files under `packaging/` (PKGBUILD, desktop file, polkit policy, tmpfiles, helper wrapper). Build/install with your preferred Arch workflow (e.g. `makepkg -si` in a packaging context adapted to your setup).
+
+The package is intended to install:
+- helper and polkit action
+- native messaging host
+- desktop entry
+- `/etc/firefox/policies` handling as needed
+- runtime dirs like `/run/privacyfox`, `/run/netns`
+
+### B) Development install (source checkout)
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -e .[dev]
+scripts/install-dev.sh
+```
+
+`scripts/install-dev.sh` installs dev-friendly helper/native host integration so `pkexec` can launch the helper.
+
+Optional shell env (add to `~/.bashrc` or env config):
+
+```bash
+export PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper
+export PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host
+export PRIVACYFOX_VERIFIER_XPI=/usr/local/share/privacyfox/xpi/verifier.xpi
+export PRIVACYFOX_REQUIRE_VERIFICATION=0  # dev only
+```
+
+---
+
+## Usage
+
+### GUI
+
+```bash
+privacyfox gui
+# or just
+privacyfox
+```
+
+**Typical flow:**
+1. Select a VPN/extension profile.
+2. Select a **Fingerprint persona** (recommended: `Random (Firefox)`).
+3. Click **Start protected session** (Polkit prompt for privileged helper).
+4. Wait for status **Protected**.
+5. Optionally click **Leak test**.
+6. Click **New fingerprint** to restart with a fresh ephemeral identity.
+7. Click **Stop** when done (namespace, firewall, veth, tmpfs profile are cleaned up).
+
+**GUI fields:**
+- **Origin IP**: your host/public IP observed by helper (hidden by default).
+- **Exit IP**: browser exit IP observed through tunnel/session checks.
+- **Profile**: active extension profile.
+- **Uptime**: session duration.
+
+### CLI
+
+```bash
+privacyfox doctor                 # check deps/kernel/features
+privacyfox list                   # list available extension profiles
+privacyfox start <profile-slug>   # foreground session; Ctrl+C stops it
+privacyfox gui                    # launch GUI
+```
+
+Useful flags:
+- `--no-pkexec` — start helper directly (development only; you must handle privileges)
+- `--python-helper` — run helper as Python module (dev)
+- `privacyfox start <slug> --timeout 60` — stop waiting after N seconds (0 = forever)
+
+Example:
+
+```bash
+privacyfox list
+privacyfox start 1vpn
+```
+
+---
+
+## Fingerprint Personas (User-Friendly + Geek Notes)
+
+privacyFox includes a **Fingerprint persona** selector in the GUI.
+
+### User-friendly view
+Pick how you want the browser to “look” to websites:
+- **Random (Firefox)**: best balance. Picks a coherent Firefox Linux/Windows/macOS identity per session.
+- **Specific persona**: choose a browser/OS combination.
+
+Use **New fingerprint** to restart the session and get a fresh identity.
+
+### Geek view (important)
+- Persona spoofing sets coherent overrides like `general.useragent.override`, `general.platform.override`, `general.oscpu.override`, `general.appversion.override`.
+- **Firefox does not let RFP and UA override play nicely**: RFP ignores `general.useragent.override`. For persona spoofing, privacyFox disables RFP and uses **FPP + hardening** instead.
+- Non-Firefox UAs (Chrome/Safari/Edge/Zen UA strings) on a Firefox engine can cause **engine-level mismatches** (JS APIs, objects, behavior). Advanced fingerprinting can detect this.
+- **Best coherence:** use `Random (Firefox)` or a Firefox persona.
+- **No claim of 100% undetectability.** Fingerprinting is multi-signal (network, behavior, fonts, GPU, timing, etc.).
+
+---
+
+## Extension Profiles
+
+Profiles are YAML files describing a browser VPN extension and its allowed endpoints.
+
+### Where profiles are loaded from
+Profile discovery/resolution is handled by `ProfileCatalog`/`Settings` (see `src/privacyfox/config.py`). Typical locations include:
+- package data (bundled templates/profiles)
+- user config: `~/.config/privacyfox/extensions`
+- system: `/etc/privacyfox/extensions`
+- `/usr/share/privacyfox/extensions`
+- extra dirs via `PRIVACYFOX_PROFILE_DIR` (colon-separated)
+
+### Minimal schema example
+
+```yaml
+slug: my-vpn
+name: My VPN
+addon_id: my-vpn@example.invalid
+description: A free, no-account, auto-connect extension.
+homepage: https://example.invalid/
+xpi: my-vpn.xpi
+xpi_sha256: "<64 hex characters>"
+requires_account: false
+auto_start: true
+endpoints:
+  - host: api.example.invalid
+    ips: [203.0.113.10]
+    ports: [443]
+  - host: proxy.example.invalid
+    ips: [203.0.113.11, 203.0.113.12]
+    ports: [443, 8080]
+preferences:
+  network.proxy.type: 1
+managed_storage:
+  autoConnect: true
+```
+
+### Key rules / validations
+- `requires_account: true` is rejected (no credential persistence in ephemeral model).
+- `auto_start: false` is rejected (kill switch is already closed; no manual clicking flow).
+- IPv6 addresses are rejected.
+- `xpi_sha256` and add-on ID are verified before install.
+- Locked/hardening-sensitive preferences cannot be overridden in unsafe ways.
+
+### Pinning an XPI
+
+```bash
 sha256sum my-vpn.xpi
 ```
 
-Set `PRIVACYFOX_PROFILE_DIR=~/.config/privacyfox/extensions` or install the
-profile under `/etc/privacyfox/extensions`. See
-[docs/extension-profiles.md](docs/extension-profiles.md) for the full schema.
+Inspect metadata (example):
 
-Extensions that require an account, or that cannot auto-connect, are rejected
-at load time. This is deliberate: the ephemeral profile cannot persist a
-login, and the kill switch is already closed when the browser starts.
-
-## Use
-
-```sh
-privacyfox          # GUI
-privacyfox doctor   # dependency and kernel checks
-privacyfox list     # available profiles
-privacyfox start my-vpn   # foreground session; Ctrl+C closes it
+```bash
+python - <<'PY'
+from pathlib import Path
+from privacyfox.extensions.loader import inspect_xpi, describe
+print(describe(inspect_xpi(Path("my-vpn.xpi"))))
+PY
 ```
 
-In the GUI:
+When a vendor updates the XPI, the digest changes — **session should fail closed** until you review and re-pin. That’s intentional.
 
-1. Select a profile.
-2. Press **Start protected session**. Polkit asks for authorization once.
-3. Wait for the status pill to turn green (**Protected**).
-4. Press **Run leak test** at any time to compare the real and exit addresses.
-5. Press **Stop** to close the browser and remove the namespace, firewall
-   tables, veth pair and tmpfs profile.
+See also: [`docs/extension-profiles.md`](docs/extension-profiles.md)
 
-If verification fails, the session is torn down immediately. The browser is
-never left running in an unverified state.
+---
 
-## How verification works
+## How It Works (Architecture)
 
-1. The helper measures the host's public IPv4 address directly, ignoring
-   proxy environment variables.
-2. The verifier extension requests the same information from inside Firefox,
-   so the request travels through whatever proxy the VPN extension installed.
-3. A native-messaging host writes the answer to `verification.json` in the
-   session tmpfs.
-4. The helper accepts the answer only if it arrived after its own request, and
-   only if the two addresses differ.
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Host (trusted OS)                                            │
+│                                                              │
+│  GUI/CLI (unprivileged) ──pkexec──▶ Helper (root, 1 session) │
+│                                      │                       │
+│                                      ├─ create netns pf-*    │
+│                                      ├─ veth pfh-* <-> pfv-* │
+│                                      ├─ nftables default-drop│
+│                                      ├─ host guard + NAT     │
+│                                      ├─ tmpfs profile (noswap)│
+│                                      └─ launch Firefox       │
+│                                                              │
+│  Firefox (unprivileged, inside netns)                        │
+│    ├─ VPN extension ──▶ pinned proxy/control endpoints       │
+│    ├─ privacyFox inspector/verifier support                  │
+│    └─ traffic blocked unless allowed by rules                │
+└──────────────────────────────────────────────────────────────┘
+```
 
-The verifier extension has no access to tabs, cookies, history or storage. It
-does not set a proxy; the VPN extension under test is the only thing that
-decides where its request goes.
+### Session lifecycle (high level)
+1. **Preflight/prepare**: resolve profile, validate XPI, prepare runtime paths.
+2. **Network setup**: create netns/veth, apply nftables rules, configure DNS pinning.
+3. **Profile setup**: mount tmpfs (noswap), write hardened prefs/policies, install extensions, set persona.
+4. **Launch Firefox** as unprivileged user inside namespace.
+5. **Verify**: compare host real IP vs browser exit IP.
+6. **Protected** only on successful verification (or dev mode if explicitly disabled).
+7. **Teardown**: stop Firefox, remove rules/ns/veth, unmount tmpfs, discard profile.
 
-## Security properties as invariants
+### Verification model
+- Helper measures **real host public IP** (directly).
+- Browser-side check obtains **exit IP** through tunnel.
+- Session is accepted only if IPs are valid/public and different (fail closed on mismatch/error).
+- Verification files/state are handled in session runtime (e.g. `verification.json`).
 
-These are the rules the code is built around. They are covered by unit tests
-and by the [leak-test runbook](docs/leak-test.md).
+---
 
-| Invariant | Where |
-| --- | --- |
-| Namespace egress is default-drop | `core/firewall.py` |
-| Host guard only matches the veth | `core/firewall.py` |
-| DNS is pinned, never resolved in the namespace | `core/dns.py` |
-| IPv6 is dropped even to allowed addresses | `core/firewall.py` |
-| Profile is tmpfs with `noswap`, or the session refuses to start | `core/profile.py` |
-| XPI digest and add-on id are verified before install | `extensions/loader.py` |
-| Locked prefs cannot be overridden by a profile | `core/policies.py` |
-| Verification is fail-closed | `core/session.py` |
-| Panic table is installed before teardown | `core/netns.py` |
-| Logs are in-memory only | `logging.py` |
+## Security Model (What privacyFox Tries To Guarantee)
+
+| Area | Goal | Mechanism |
+|---|---|---|
+| Network egress | No silent bypass outside allowed endpoints | netns + nftables default-drop + host guard |
+| DNS | No DNS leak to system resolver | pinned hosts, no resolver in netns, port 53 blocked |
+| IPv6 | No IPv6 leak | IPv6 disabled/dropped |
+| Browser state | No persistent disk traces | tmpfs profile, noswap, teardown cleanup |
+| Extension integrity | No silent tampered update | pinned SHA-256, addon ID check, updates disabled |
+| Privilege separation | Minimize root surface | root helper only for setup; Firefox unprivileged |
+| Verification | No “protected” without proof | fail-closed real vs exit IP check |
+
+See [`THREAT-MODEL.md`](THREAT-MODEL.md) for the full, conservative model.
+
+---
+
+## Threat Model (Summary)
+
+### In scope / partially mitigated
+- Local network observers (limited to seeing allowed endpoint traffic)
+- DNS/IPv6 leaks from browser session
+- Persistent local browser traces (disk)
+- Some fingerprinting surfaces (via FPP/hardening/personas)
+- Accidental proxy/tunnel failure (kill switch + verification)
+
+### Out of scope / not solved
+- **Malicious/compromised VPN extension** (trusted-but-pinned model)
+- **VPN provider logging or malicious exit**
+- **Local root / kernel compromise**
+- **Full anonymity / perfect untraceability**
+- **All fingerprinting vectors** (especially engine-level mismatches when spoofing other browser UAs)
+- **Protecting other apps on the host** (not a system VPN)
+
+---
+
+## Configuration & Environment Variables
+
+Common environment variables:
+
+| Variable | Purpose | Example |
+|---|---|---|
+| `PRIVACYFOX_HELPER` | Path to privileged helper | `/usr/local/lib/privacyfox/privacyfox-helper` |
+| `PRIVACYFOX_NATIVE_HOST` | Path to native messaging host | `/usr/local/lib/privacyfox/privacyfox-verifier-host` |
+| `PRIVACYFOX_VERIFIER_XPI` | Path to verifier XPI | `/usr/local/share/privacyfox/xpi/verifier.xpi` |
+| `PRIVACYFOX_REQUIRE_VERIFICATION` | Require leak verification (`1`/`0`) | `0` for dev only |
+| `PRIVACYFOX_PROFILE_DIR` | Extra extension profile dirs (colon-separated) | `~/.config/privacyfox/extensions` |
+| `PRIVACYFOX_LOGO` | Custom logo path for GUI/homepage | `/path/to/logo.svg` |
+
+> Exact behavior/defaults are defined in `src/privacyfox/config.py` and related modules.
+
+---
 
 ## Development
 
-```sh
+### Setup
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -e .[dev]
+```
+
+### Run checks
+
+```bash
+scripts/check.sh
+```
+
+`scripts/check.sh` runs the project checks (compile/pytest/ruff/mypy as configured in repo).
+
+Or individually:
+
+```bash
 .venv/bin/pytest
 .venv/bin/ruff check src tests
 .venv/bin/mypy src/privacyfox
 ```
 
-Layout:
+### Build/sign verifier (advanced)
 
+```bash
+scripts/build-verifier.sh
+# signing requires AMO credentials:
+# AMO_JWT_ISSUER / AMO_JWT_SECRET
+scripts/build-verifier.sh --sign --install
 ```
+
+### Dev install helper/polkit/native host
+
+```bash
+scripts/install-dev.sh
+```
+
+---
+
+## Project Layout
+
+```text
 src/privacyfox/
-  config.py            profile schema and resolution
+  cli.py                 CLI entrypoint/commands
+  config.py              settings + profile discovery
   core/
-    firewall.py        pure nftables rule generation
-    netns.py           namespace, veth, NAT, guard, teardown
-    dns.py             pinned hosts file
-    policies.py        Firefox prefs and enterprise policy
-    profile.py         ephemeral tmpfs profile
-    session.py         start/stop/leak-test orchestration
-    verify.py          real vs exit address
-    doctor.py          pre-flight checks
+    session.py           session orchestration / status / verification flow
+    netns.py             namespace, veth, NAT, teardown
+    firewall.py          nftables rules generation
+    dns.py               pinned hosts / DNS handling
+    profile.py           ephemeral profile, prefs, persona spoofing
+    policies.py          Firefox policies/preferences hardening
+    verify.py            real vs exit IP verification
+    doctor.py            preflight checks
   browsers/
-    firefox.py         launch specification
-    sandbox.py         privileged mount/netns hand-off
-  extensions/loader.py XPI inspection and digest checks
-  helper/              privileged server and unprivileged client
-  gui/                 PyQt6 interface
-verifier/              companion extension and native host
-tests/                 unit and integration tests
-packaging/             PKGBUILD, desktop file, Polkit action
+    firefox.py           Firefox launch spec
+    sandbox.py           privileged handoff / sandboxing helpers
+  extensions/            XPI inspection + install logic
+  helper/                privileged daemon + client protocol
+  gui/                   PyQt6 GUI
+  data/                  bundled profiles/extensions/homepage/assets
+
+verifier/                companion extension + native host
+docs/                    architecture, profiles, leak test docs
+packaging/               PKGBUILD, desktop, polkit, tmpfiles
+scripts/                 dev/install/check/build scripts
+tests/                   unit/integration tests
 ```
 
-## Limitations and honest trade-offs
+---
 
-- The VPN is an extension, not a system tunnel. Other applications on the host
-  are not routed through it.
-- Free extensions are a trust and availability risk. privacyFox mitigates the
-  integrity risk by pinning the XPI and disabling updates, but a pinned
-  extension that stops working will stop the session working too.
-- Verification depends on public IP-echo endpoints. If they are unreachable,
-  the session fails closed rather than assuming success.
-- Firefox's fingerprinting resistance is strong but not a guarantee. The
-  project deliberately does not randomise per session; a stable, common
-  fingerprint is the goal.
-- The GUI has no disk logging. Diagnostics are held in memory and can be
-  copied to the clipboard on request.
+## Troubleshooting
+
+### `privacyfox doctor` fails
+- Install missing packages reported by doctor.
+- Ensure nftables/iproute2/polkit are present and kernel supports namespaces.
+- For tmpfs noswap issues, use a recent kernel (6.5+ recommended).
+
+### GUI starts but session won’t become Protected
+- Check VPN profile endpoints and extension behavior.
+- Confirm verifier setup (`PRIVACYFOX_VERIFIER_XPI`, native host, verification settings).
+- In dev mode, set `PRIVACYFOX_REQUIRE_VERIFICATION=0` only to debug non-verification issues.
+- Run `privacyfox doctor` and inspect GUI diagnostics.
+
+### “New fingerprint” doesn’t change what I expected
+- It restarts the session and applies the selected persona.
+- `Random (Firefox)` gives a coherent Firefox persona; it’s not “random everything”.
+- RFP-style common fingerprints and persona spoofing have tradeoffs; no method is perfect.
+
+### A site breaks
+- Some privacy hardening breaks sites (WebGL/WebAudio/cookies/referrer behavior/fingerprinting defenses).
+- Try a different fingerprint persona (Firefox personas are most coherent).
+- Some breakage is an expected privacy tradeoff.
+
+### iphey / browserscan shows inconsistencies
+- Non-Firefox personas can be detected by engine mismatches.
+- Use `Random (Firefox)` for best coherence.
+- Some sites use multiple signals beyond UA/platform.
+
+---
+
+## Limitations (Read This)
+
+- **Not a system VPN**. Only the launched Firefox session is targeted.
+- **Extension trust**: VPN extension is pinned but not audited by privacyFox.
+- **Provider trust**: exit IP verification proves tunnel usage, not provider no-logs claims.
+- **Fingerprinting**: reduced, not eliminated. Spoofing can add mismatch signals.
+- **Verification dependencies**: relies on reachable IP-echo endpoints/check flow.
+- **Local root/compromised host** is out of scope.
+
+---
+
+## Contributing / Dev Notes
+
+- Keep changes fail-closed where security-sensitive.
+- Prefer clear, testable modules over clever magic.
+- Update docs when behavior changes (especially security/fingerprinting/verification).
+- Run `scripts/check.sh` before pushing.
+
+---
 
 ## Repository
 
@@ -235,4 +502,4 @@ https://github.com/dolukadehiterstut/privacyfox
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [`LICENSE`](LICENSE).
