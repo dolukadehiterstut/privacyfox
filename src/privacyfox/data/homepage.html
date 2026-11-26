@@ -46,7 +46,8 @@ ul{margin:0;padding-left:18px} li{margin:6px 0} a{color:#8ab4ff;text-decoration:
     <div class="card">
       <h2>Fingerprint snapshot</h2>
       <div id="fp"></div>
-      <div class="note" id="fp-note">Strong anti-fingerprinting is active (RFP + letterboxing + FPP). A consistent common profile is used to avoid exposing your real fingerprint.</div>
+      <div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>
+      <div class="note" id="fp-note">Per-session fingerprint randomization is active. "New fingerprint" previews a value here; restart privacyFox for a new real browser-level fingerprint. Per-website fingerprint rotation is not guaranteed.</div>
     </div>
   </div>
 
@@ -164,5 +165,6 @@ async function checkIp(){
 }
 fingerprint(); checkIp();
 document.getElementById('refresh').addEventListener('click', checkIp);
+document.getElementById('fp-reset').addEventListener('click', newFingerprintPreview);
 </script>
 </html>
