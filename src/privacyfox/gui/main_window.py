@@ -428,7 +428,10 @@ class MainWindow(QMainWindow):
                 f"Leak test passed: {result.real_ip} → {result.exit_ip}.", "info"
             )
         else:
-            self._log(f"Leak test failed: {result.detail}", "error")
+            if self._require_verification:
+                self._log(f"Leak test failed: {result.detail}", "error")
+            else:
+                self._log(f"Leak test unavailable (dev): {result.detail}", "warning")
 
     def _apply_verification(self, result: VerificationResult) -> None:
         self._last_verification = result
@@ -448,12 +451,20 @@ class MainWindow(QMainWindow):
                     "Leak verification disabled (dev mode)."
                 )
             else:
-                self.verification_label.setStyleSheet(
-                    f"color: {theme.TONE_COLORS[Tone.DANGER]}; font-size: 12px;"
-                )
-                self.verification_label.setText(
-                    f"Not verified: {result.detail or 'no tunnel detected'}."
-                )
+                if self._require_verification:
+                    self.verification_label.setStyleSheet(
+                        f"color: {theme.TONE_COLORS[Tone.DANGER]}; font-size: 12px;"
+                    )
+                    self.verification_label.setText(
+                        f"Not verified: {result.detail or 'no tunnel detected'}."
+                    )
+                else:
+                    self.verification_label.setStyleSheet(
+                        f"color: {theme.TEXT_MUTED}; font-size: 12px;"
+                    )
+                    self.verification_label.setText(
+                        f"Leak test unavailable (dev): {result.detail or 'no response'}."
+                    )
 
     def _on_helper_failed(self, detail: str) -> None:
         self._log(f"Helper failed to start: {detail}", "error")
