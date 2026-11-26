@@ -103,11 +103,11 @@ ul{margin:0;padding-left:18px} li{margin:6px 0} a{color:#8ab4ff;text-decoration:
 <script>
 function row(k,v){return `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;}
 const FP_CHOICES = [
-  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"Linux x86_64"},
-  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", platform:"Linux x86_64"},
-  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"Win32"},
-  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0", platform:"Win32"},
-  {ua:"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"MacIntel"},
+  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0", platform:"Linux x86_64"},
+  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0", platform:"Linux x86_64"},
+  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0", platform:"Win32"},
+  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0", platform:"Win32"},
+  {ua:"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0", platform:"MacIntel"},
 ];
 let fpPreview = null;
 async function fingerprint(override){
