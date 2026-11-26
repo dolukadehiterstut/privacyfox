@@ -213,7 +213,7 @@ HARDENING_PREFERENCES: Mapping[str, Any] = {
     "media.peerconnection.enabled": False,
     "media.peerconnection.ice.no_host": True,
     "media.peerconnection.ice.proxy_only_if_behind_proxy": True,
-    "media.navigator.enabled": False,
+    "media.navigator.enabled": True,
     "media.autoplay.default": 5,
     "media.autoplay.blocking_policy": 2,
     "media.eme.enabled": False,
