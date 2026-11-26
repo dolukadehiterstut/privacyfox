@@ -124,17 +124,13 @@ class HelperBridge(QObject):
         environment: Mapping[str, str],
         *,
         require_verification: bool | None = None,
-        fingerprint_mode: str | None = None,
     ) -> None:
         def worker() -> None:
             if not self._ensure_started_sync():
                 return
             try:
                 self._client.start_session(
-                    profile,
-                    environment,
-                    require_verification=require_verification,
-                    fingerprint_mode=fingerprint_mode,
+                    profile, environment, require_verification=require_verification
                 )
             except (PrivacyFoxError, OSError) as exc:
                 self.error.emit(str(exc))

@@ -62,7 +62,6 @@ class SessionProfile:
     require_verifier: bool = True
     require_signature: bool = True
     native_host_path: Path = SYSTEM_VERIFIER_HOST
-    fingerprint_mode: str = "random"  # "random" or "common"
     mounts_path: Path = Path("/proc/self/mountinfo")
     _mounted: bool = field(default=False, init=False)
 
@@ -304,76 +303,42 @@ class SessionProfile:
             fh.write(extra)
 
     def _randomize_fingerprint(self) -> None:
-        """Apply fingerprint mode: common (RFP) or random per session."""
+        """Per-session randomized UA/platform with FPP enabled."""
+        choices = [
+            {
+                "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0",
+                "platform": "Linux x86_64",
+                "oscpu": "Linux x86_64",
+                "appversion": "5.0 (X11)",
+            },
+            {
+                "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
+                "platform": "Win32",
+                "oscpu": "Windows NT 10.0; Win64; x64",
+                "appversion": "5.0 (Windows)",
+            },
+            {
+                "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0",
+                "platform": "MacIntel",
+                "oscpu": "Intel Mac OS X 10.15",
+                "appversion": "5.0 (Macintosh)",
+            },
+        ]
+        choice = random.choice(choices)
         user_js = self.paths.profile / "user.js"
-        mode = (self.fingerprint_mode or "random").strip().lower()
-        if mode == "common":
-            lines = [
-                "\n// privacyFox fingerprint mode: common\n",
-                'user_pref("privacy.resistFingerprinting", true);\n',
-                'user_pref("privacy.resistFingerprinting.letterboxing", true);\n',
-                'user_pref("privacy.fingerprintingProtection", true);\n',
-                'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
-                'user_pref("webgl.disabled", true);\n',
-                'user_pref("dom.webaudio.enabled", false);\n',
-            ]
-        else:
-            choices = [
-                {
-                    "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0",
-                    "platform": "Linux x86_64",
-                    "oscpu": "Linux x86_64",
-                    "appversion": "5.0 (X11)",
-                },
-                {
-                    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
-                    "platform": "Win32",
-                    "oscpu": "Windows NT 10.0; Win64; x64",
-                    "appversion": "5.0 (Windows)",
-                },
-                {
-                    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0",
-                    "platform": "MacIntel",
-                    "oscpu": "Intel Mac OS X 10.15",
-                    "appversion": "5.0 (Macintosh)",
-                },
-            ]
-            choice = random.choice(choices)
-            lines = [
-                "\n// privacyFox fingerprint mode: random\n",
-                'user_pref("privacy.resistFingerprinting", false);\n',
-                'user_pref("privacy.resistFingerprinting.letterboxing", false);\n',
-                'user_pref("privacy.fingerprintingProtection", true);\n',
-                'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
-                f'user_pref("general.useragent.override", "{choice["ua"]}");\n',
-                f'user_pref("general.platform.override", "{choice["platform"]}");\n',
-                f'user_pref("general.oscpu.override", "{choice["oscpu"]}");\n',
-                f'user_pref("general.appversion.override", "{choice["appversion"]}");\n',
-            ]
+        lines = [
+            "\n// privacyFox per-session fingerprint randomization\n",
+            'user_pref("privacy.resistFingerprinting", false);\n',
+            'user_pref("privacy.resistFingerprinting.letterboxing", false);\n',
+            'user_pref("privacy.fingerprintingProtection", true);\n',
+            'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
+            f'user_pref("general.useragent.override", "{choice["ua"]}");\n',
+            f'user_pref("general.platform.override", "{choice["platform"]}");\n',
+            f'user_pref("general.oscpu.override", "{choice["oscpu"]}");\n',
+            f'user_pref("general.appversion.override", "{choice["appversion"]}");\n',
+        ]
         with user_js.open("a", encoding="utf-8") as fh:
             fh.writelines(lines)
-
-        homepage = self.paths.profile / "homepage.html"
-        if homepage.is_file():
-            try:
-                html = homepage.read_text(encoding="utf-8")
-                if mode == "common":
-                    note = "Common fingerprint mode active (RFP + letterboxing + FPP). Consistent profile to reduce uniqueness."
-                else:
-                    note = "Per-session fingerprint randomization is active. Restart privacyFox for a new real browser-level fingerprint."
-                html = html.replace(
-                    'Per-session fingerprint randomization is active. "New fingerprint" previews a value here; restart privacyFox for a new real browser-level fingerprint. Per-website fingerprint rotation is not guaranteed.',
-                    note,
-                )
-                html = html.replace(
-                    "Strong anti-fingerprinting is active (RFP + letterboxing + FPP). A consistent common profile is used to avoid exposing your real fingerprint.",
-                    note,
-                )
-                if mode == "common":
-                    html = html.replace('<div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>', '', 1)
-                homepage.write_text(html, encoding="utf-8")
-            except OSError:
-                pass
 
     def _resolve_native_host(self) -> Path | None:
         candidates = [
