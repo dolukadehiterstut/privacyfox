@@ -10,6 +10,7 @@ from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
@@ -201,6 +202,13 @@ class MainWindow(QMainWindow):
         controls_layout.setContentsMargins(0, 0, 0, 0)
         controls_layout.setSpacing(6)
 
+        self.random_fp_checkbox = QCheckBox("Random fingerprint per session", controls)
+        self.random_fp_checkbox.setChecked(True)
+        self.random_fp_checkbox.setToolTip(
+            "Checked: random UA/platform per session. Unchecked: common RFP/letterboxing fingerprint."
+        )
+        controls_layout.addWidget(self.random_fp_checkbox)
+
         self.start_button = QPushButton("Start protected session", controls)
         self.start_button.setObjectName("Primary")
         self.start_button.setMinimumHeight(36)
@@ -348,10 +356,12 @@ class MainWindow(QMainWindow):
         self._set_local_status(
             SessionState.PREPARING, "Waiting for the privileged helper…"
         )
+        fingerprint_mode = "random" if self.random_fp_checkbox.isChecked() else "common"
         self.bridge.start_session(
             profile.slug,
             display_environment(),
             require_verification=self._require_verification,
+            fingerprint_mode=fingerprint_mode,
         )
 
     def _on_stop(self) -> None:
@@ -416,6 +426,7 @@ class MainWindow(QMainWindow):
         else:
             self.leak_button.setToolTip("")
         self.profile_list.setEnabled(can_start)
+        self.random_fp_checkbox.setEnabled(can_start)
         if snapshot.state is SessionState.PROTECTED:
             self._log(f"Session protected via {snapshot.exit_ip or 'unknown exit'}.")
         elif snapshot.state is SessionState.ERROR:

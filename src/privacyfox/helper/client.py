@@ -243,10 +243,13 @@ class HelperClient:
         environment: Mapping[str, str],
         *,
         require_verification: bool | None = None,
+        fingerprint_mode: str | None = None,
     ) -> dict[str, Any]:
         data: dict[str, Any] = {"profile": profile, "environment": dict(environment)}
         if require_verification is not None:
             data["require_verification"] = require_verification
+        if fingerprint_mode is not None:
+            data["fingerprint_mode"] = fingerprint_mode
         payload = self.request("start", data, timeout=15.0)
         return _as_dict(payload, "start")
 
