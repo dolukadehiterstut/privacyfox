@@ -46,7 +46,8 @@ ul{margin:0;padding-left:18px} li{margin:6px 0} a{color:#8ab4ff;text-decoration:
     <div class="card">
       <h2>Fingerprint snapshot</h2>
       <div id="fp"></div>
-      <div class="note" id="fp-note">Spoofed consistent fingerprint active (RFP + letterboxing). Websites see a common fake profile, not your real fingerprint.</div>
+      <div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>
+      <div class="note" id="fp-note">Fingerprint defense active (RFP + letterboxing + FPP). Websites see a common spoofed profile, not your real fingerprint. Use "New fingerprint" in the privacyFox helper to restart with a fresh session identity.</div>
     </div>
   </div>
 
@@ -138,10 +139,8 @@ async function fingerprint(override){
   ];
   document.getElementById('fp').innerHTML=rows.map(([k,v])=>row(k,v)).join('');
 }
-function newFingerprintPreview(){
-  fpPreview = FP_CHOICES[Math.floor(Math.random()*FP_CHOICES.length)];
-  fingerprint(fpPreview);
-  document.getElementById('fp-note').textContent = 'Preview only: browser-level UA/platform are applied at session start. Restart the privacyFox session to get a new real browser fingerprint.';
+function newFingerprintHint(){
+  document.getElementById('fp-note').textContent = 'To get a fresh fingerprint identity, click "New fingerprint" in the privacyFox helper window. It will restart this session with a new ephemeral profile.';
 }
 async function checkIp(){
   const ipEl=document.getElementById('ip'); const src=document.getElementById('ip-src'); const btn=document.getElementById('refresh');
@@ -164,6 +163,6 @@ async function checkIp(){
 }
 fingerprint(); checkIp();
 document.getElementById('refresh').addEventListener('click', checkIp);
-document.getElementById('fp-reset').addEventListener('click', newFingerprintPreview);
+document.getElementById('fp-reset').addEventListener('click', newFingerprintHint);
 </script>
 </html>

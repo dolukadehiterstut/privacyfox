@@ -93,6 +93,7 @@ class MainWindow(QMainWindow):
         }
         self._last_status: StatusSnapshot | None = None
         self._last_verification: VerificationResult | None = None
+        self._pending_fingerprint_restart = False
 
         self.setWindowTitle("privacyFox")
         self.resize(920, 620)
@@ -216,8 +217,14 @@ class MainWindow(QMainWindow):
         self.leak_button.setMinimumHeight(32)
         self.leak_button.setEnabled(False)
         self.leak_button.clicked.connect(self._on_leak_test)
+        self.fingerprint_button = QPushButton("New fingerprint", controls)
+        self.fingerprint_button.setMinimumHeight(32)
+        self.fingerprint_button.setEnabled(False)
+        self.fingerprint_button.setToolTip("Restart session with a fresh spoofed fingerprint identity.")
+        self.fingerprint_button.clicked.connect(self._on_new_fingerprint)
         row.addWidget(self.stop_button, 1)
         row.addWidget(self.leak_button, 1)
+        row.addWidget(self.fingerprint_button, 1)
 
         controls_layout.addWidget(self.start_button)
         controls_layout.addLayout(row)
@@ -364,6 +371,15 @@ class MainWindow(QMainWindow):
         self.leak_button.setEnabled(False)
         self.bridge.leak_test()
 
+    def _on_new_fingerprint(self) -> None:
+        if self._last_status is None or self._last_status.state is not SessionState.PROTECTED:
+            return
+        self._pending_fingerprint_restart = True
+        self._log("Restarting session for a new fingerprint identity.")
+        self.fingerprint_button.setEnabled(False)
+        self.stop_button.setEnabled(False)
+        self.bridge.stop_session()
+
     def _on_doctor(self) -> None:
         report = run_checks(self.settings)
         self._show_doctor(report)
@@ -399,8 +415,21 @@ class MainWindow(QMainWindow):
 
         busy = snapshot.state in _BUSY_STATES
         can_start = snapshot.state in (SessionState.IDLE, SessionState.ERROR)
+        if self._pending_fingerprint_restart and snapshot.state in (SessionState.IDLE, SessionState.ERROR):
+            self._pending_fingerprint_restart = False
+            profile = self._selected_profile()
+            if profile is not None:
+                self._log(f"Starting fresh session for {profile.name} with a new fingerprint.")
+                self._set_local_status(SessionState.PREPARING, "Restarting for new fingerprint…")
+                self.bridge.start_session(
+                    profile.slug,
+                    display_environment(),
+                    require_verification=self._require_verification,
+                )
+                return
         self.start_button.setEnabled(can_start and self.profile_list.count() > 0)
         self.stop_button.setEnabled(busy or snapshot.state is SessionState.PROTECTED)
+        self.fingerprint_button.setEnabled(snapshot.state is SessionState.PROTECTED)
         verifier_ready = self._require_verification or self.settings.verifier_xpi.is_file()
         inspector_available = bool(
             snapshot.profile_slug and self._profiles.get(snapshot.profile_slug)

@@ -302,16 +302,19 @@ class SessionProfile:
             fh.write(extra)
 
     def _randomize_fingerprint(self) -> None:
-        """Apply a consistent spoofed fingerprint (not the user's real one)."""
+        """Apply strong fingerprint defense; RFP provides a consistent fake profile."""
         user_js = self.paths.profile / "user.js"
         lines = [
-            "\n// privacyFox spoofed consistent fingerprint\n",
+            "\n// privacyFox fingerprint defense\n",
             'user_pref("privacy.resistFingerprinting", true);\n',
             'user_pref("privacy.resistFingerprinting.letterboxing", true);\n',
             'user_pref("privacy.fingerprintingProtection", true);\n',
             'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
             'user_pref("webgl.disabled", true);\n',
             'user_pref("dom.webaudio.enabled", false);\n',
+            'user_pref("network.http.referer.XOriginPolicy", 2);\n',
+            'user_pref("network.http.referer.XOriginTrimmingPolicy", 2);\n',
+            'user_pref("device.sensors.enabled", false);\n',
         ]
         with user_js.open("a", encoding="utf-8") as fh:
             fh.writelines(lines)
@@ -320,16 +323,16 @@ class SessionProfile:
         if homepage.is_file():
             try:
                 html = homepage.read_text(encoding="utf-8")
-                note = "Spoofed consistent fingerprint active (RFP + letterboxing). Websites see a common fake profile, not your real fingerprint."
-                html = html.replace(
+                note = "Fingerprint defense active (RFP + letterboxing + FPP). Websites see a common spoofed profile, not your real fingerprint. Use 'New fingerprint' in the helper to restart with a fresh session identity."
+                for old in [
+                    "Spoofed consistent fingerprint active (RFP + letterboxing). Websites see a common fake profile, not your real fingerprint.",
+                    "Coherent spoofed fingerprint active (per session). Use 'New fingerprint' in helper to restart with a new identity.",
+                    "Per-session fingerprint randomization is active. Restart privacyFox for a new real browser-level fingerprint.",
                     'Per-session fingerprint randomization is active. "New fingerprint" previews a value here; restart privacyFox for a new real browser-level fingerprint. Per-website fingerprint rotation is not guaranteed.',
-                    note,
-                )
-                html = html.replace(
-                    '<div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>',
-                    '',
-                    1
-                )
+                ]:
+                    html = html.replace(old, note)
+                if 'id="fp-reset"' not in html:
+                    html = html.replace('<div class="note" id="fp-note">', '<div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>\n      <div class="note" id="fp-note">', 1)
                 homepage.write_text(html, encoding="utf-8")
             except OSError:
                 pass
