@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -98,6 +99,7 @@ def test_leak_test_failure_marks_session_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = build_session(tmp_path)
+    session.request = replace(session.request, require_verification=True)
     session._state = SessionState.PROTECTED
     session._paths = SimpleNamespace(runtime=tmp_path / "run")  # type: ignore[assignment]
     monkeypatch.setattr(session_mod, "fetch_real_ip", lambda: "198.51.100.9")

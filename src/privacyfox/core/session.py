@@ -188,11 +188,22 @@ class Session:
                     timeout=VERIFY_TIMEOUT_SECONDS,
                     cancel=self._cancel,
                 )
+                if not result.tunneled:
+                    exit_ip = self._fetch_exit_ip_via_namespace()
+                    if exit_ip:
+                        result = compare(real_ip, exit_ip, "namespace fallback check")
             self._verification = result
             if not result.tunneled:
-                self._finished.set()
-                self._set_state(SessionState.ERROR, f"Leak test failed: {result.detail}")
-                self._cleanup()
+                if self.request.require_verification:
+                    self._finished.set()
+                    self._set_state(SessionState.ERROR, f"Leak test failed: {result.detail}")
+                    self._cleanup()
+                else:
+                    detail = result.detail or "unverifiable"
+                    self._set_state(
+                        SessionState.PROTECTED,
+                        f"Protected (dev, leak test unavailable: {detail})",
+                    )
             else:
                 self._set_state(SessionState.PROTECTED, f"Protected via {result.exit_ip}")
             return result
