@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=privacyFox
+GenericName=Private Firefox
+Comment=Launch Firefox inside a fail-closed network namespace
+Exec=privacyfox-gui
+TryExec=privacyfox-gui
+Icon=io.github.privacyfox
+Terminal=false
+Categories=Network;Security;WebBrowser;
+Keywords=firefox;privacy;vpn;kill switch;namespace;
+StartupNotify=true
+StartupWMClass=privacyFox

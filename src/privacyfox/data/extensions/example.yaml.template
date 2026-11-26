@@ -1,0 +1,59 @@
+# privacyFox extension profile template.
+#
+# Copy this file to /etc/privacyfox/extensions/<slug>.yaml and fill in every
+# value.  Profiles are data, never code.  The privileged helper re-reads this
+# directory on every start, verifies the pinned XPI digest, and refuses to run
+# if anything is missing.
+#
+# privacyFox only supports no-account, auto-connect extensions.  An extension
+# that needs a login cannot be used, because the browser profile is ephemeral
+# and privacyFox never stores credentials.
+
+slug: example-vpn                     # lowercase letters, digits and '-'
+name: Example VPN                     # shown in the GUI
+addon_id: example@example.invalid     # must match the id inside manifest.json
+description: No-account auto-connect extension used as a template.
+homepage: https://example.invalid/
+
+# The signed XPI.  A relative path is resolved against this file's directory.
+# Absolute paths and file:// URLs are accepted.  Release Firefox refuses
+# unsigned archives, and privacyFox refuses them too.
+xpi: example-vpn.xpi
+xpi_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+
+# Both flags are mandatory: the sandbox cannot click a connect button, and
+# storing credentials would create a disk trace.
+requires_account: false
+auto_start: true
+
+# Every hostname the extension contacts.  These are resolved on the host
+# BEFORE the namespace is locked down, pinned in /etc/hosts, and allowed in
+# nftables.  Add both the control/bootstrap endpoints and the proxy data
+# endpoints; allowing only the bootstrap makes proxying impossible.
+#
+# `ips` may be left empty to resolve at start time.  Pinning literal addresses
+# makes startup deterministic and avoids a dependency on the host resolver.
+# Ports default to 80, 443, 8080 and 8443 when omitted.
+endpoints:
+  - host: api.example.invalid
+    ips: [203.0.113.10]
+    ports: [443]
+  - host: proxy.example.invalid
+    ips: [203.0.113.11, 203.0.113.12]
+    ports: [443, 8080]
+
+# Optional extension-specific preferences.  The load-bearing hardening
+# preferences (RFP, letterboxing, WebRTC, disk cache, history, telemetry,
+# extension updates) are locked and may not be overridden.
+preferences:
+  network.proxy.type: 1
+
+# Optional managed storage delivered through the Firefox `3rdparty` policy.
+# Use this for extensions that read chrome.storage.managed, for example to
+# turn on auto-connect without an account.
+managed_storage:
+  autoConnect: true
+
+notes: >
+  Replace this template with a real profile.  Run `privacyfox doctor` and
+  `privacyfox list` after installing it.

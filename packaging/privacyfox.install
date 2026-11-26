@@ -1,0 +1,18 @@
+post_install() {
+  systemd-tmpfiles --create privacyfox.conf || true
+  cat <<'EOF'
+privacyFox installed.
+
+Next steps:
+  1. Add an extension profile to /etc/privacyfox/extensions/.
+  2. Run `privacyfox doctor` to check the kernel and dependencies.
+  3. Start the GUI with `privacyfox` or from the application menu.
+
+privacyFox only supports free, no-account, auto-connect extensions. It never
+stores credentials, and the browser profile is discarded when the session ends.
+EOF
+}
+
+post_upgrade() {
+  post_install
+}

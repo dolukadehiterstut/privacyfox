@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>privacyFox</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--muted:#9aa4b2;--text:#e8edf2;--accent:#4c8dff;--ok:#3fb950;--warn:#d29922;--border:#262c36}
+*{box-sizing:border-box} body{margin:0;font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 40px}
+.head{display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:28px}
+.logo{display:block;width:120px;height:120px;object-fit:contain;margin:0 auto 12px}
+h1{margin:0;font-size:28px} .sub{color:var(--muted);margin:4px 0 0;max-width:640px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.grid + .grid{margin-top:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+.card h2{margin:0 0 12px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.card h3{margin:16px 0 6px;font-size:13px;color:var(--text)}
+.card h3:first-of-type{margin-top:0}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #212733}.kv:last-child{border-bottom:0}
+.k{color:var(--muted)} .v{font-family:ui-monospace,SFMono-Regular,monospace;text-align:right;word-break:break-word}
+.ip{font-size:24px;font-weight:700;color:var(--ok);word-break:break-all}
+.small{color:var(--muted);font-size:12px;margin-top:8px}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+ul{margin:0;padding-left:18px} li{margin:6px 0} a{color:#8ab4ff;text-decoration:none} a:hover{text-decoration:underline}
+.note{color:var(--muted);font-size:12px;margin-top:10px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#1f2633;color:var(--muted);font-size:12px;margin-left:8px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
+</style>
+<div class="wrap">
+  <div class="head">
+    <img class="logo" id="logo" alt="privacyFox logo" src="logo.svg" onerror="this.style.display='none'">
+    <h1>privacyFox</h1>
+    <div class="sub">Ephemeral Firefox session. No history/cache saved to disk. Verify your exit IP before trusting the tunnel.</div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Exit IP <span class="pill">through browser proxy</span></h2>
+      <div id="ip" class="ip">Checking…</div>
+      <div id="ip-src" class="small"></div>
+      <div style="margin-top:12px"><button id="refresh">Refresh IP</button></div>
+      <div class="note">This check runs inside Firefox. If the VPN/proxy is connected, it should show the VPN exit IP, not your host IP. If unavailable, connect 1VPN and refresh.</div>
+    </div>
+
+    <div class="card">
+      <h2>Fingerprint snapshot</h2>
+      <div id="fp"></div>
+      <div style="margin-top:12px"><button id="fp-reset">New fingerprint</button></div>
+      <div class="note" id="fp-note">Browser-level UA/platform are randomized at session start. "New fingerprint" previews another identity here; restart the privacyFox session to apply a new browser-level fingerprint.</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card" style="grid-column:1/-1">
+      <h2>Burner mail &amp; SMS</h2>
+      <div class="two">
+        <div>
+          <h3>Email: temporary inboxes</h3>
+          <ul>
+            <li><a href="https://mail.tm/">mail.tm</a> - temporary inbox, API-friendly</li>
+            <li><a href="https://mail.gw/">mail.gw</a> - temporary inbox</li>
+            <li><a href="https://guerrillamail.com/">Guerrilla Mail</a> - temporary inbox</li>
+            <li><a href="https://10minutemail.com/">10 Minute Mail</a> - temporary inbox</li>
+            <li><a href="https://temp-mail.org/">Temp Mail</a> - temporary inbox</li>
+          </ul>
+          <h3>Email: aliases (account)</h3>
+          <ul>
+            <li><a href="https://addy.io/">addy.io</a> - open-source aliases</li>
+            <li><a href="https://simplelogin.io/">SimpleLogin</a> - aliases (Proton)</li>
+            <li><a href="https://relay.firefox.com/">Firefox Relay</a> - aliases (Mozilla)</li>
+            <li><a href="https://duckduckgo.com/email/">DuckDuckGo Email Protection</a> - @duck.com aliases</li>
+          </ul>
+        </div>
+        <div>
+          <h3>SMS / OTP numbers</h3>
+          <ul>
+            <li><a href="https://numberotp.com/">numberotp.com</a> - OTP / SMS verification numbers</li>
+            <li><a href="https://silent.link/">silent.link</a> - eSIM/SMS, privacy-focused (paid)</li>
+            <li><a href="https://jmp.chat/">JMP.chat</a> - phone number over XMPP (paid)</li>
+            <li><a href="https://smspool.net/">SMSPool</a> - SMS verifications (use caution)</li>
+            <li><a href="https://receive-smss.com/">receive-smss.com</a> - public receive SMS (not private)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="note">Use aliases for accounts; use temporary inboxes for low-risk signups. Don't use burner mail for important recovery. Public SMS inboxes are visible to others, and many services block known OTP/VoIP numbers. For sensitive accounts, prefer reputable paid/private numbers and avoid SMS 2FA when possible.</div>
+    </div>
+
+    <div class="card" style="grid-column:1/-1">
+      <h2>OPSEC / privacy resources</h2>
+      <ul>
+        <li><a href="https://www.privacyguides.org/">Privacy Guides</a> - practical privacy recommendations</li>
+        <li><a href="https://ssd.eff.org/">EFF Surveillance Self-Defense</a> - security guides</li>
+        <li><a href="https://mullvad.net/en/check">Mullvad Connection Check</a> - VPN/DNS/WebRTC leak check</li>
+        <li><a href="https://coveryourtracks.eff.org/">Cover Your Tracks</a> - fingerprint test (noisy; use as signal)</li>
+        <li><a href="https://browserleaks.com/">BrowserLeaks</a> - detailed browser leak tests</li>
+        <li><a href="https://www.torproject.org/">Tor Project</a> - stronger anonymity network</li>
+      </ul>
+      <div class="note">privacyFox reduces local traces and browser fingerprint surface; it is not Tor and not a substitute for endpoint/account OPSEC.</div>
+    </div>
+  </div>
+</div>
+<script>
+function row(k,v){return `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;}
+const FP_CHOICES = [
+  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"Linux x86_64"},
+  {ua:"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", platform:"Linux x86_64"},
+  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"Win32"},
+  {ua:"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0", platform:"Win32"},
+  {ua:"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0", platform:"MacIntel"},
+];
+let fpPreview = null;
+async function fingerprint(override){
+  const nav=navigator, scr=screen;
+  const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let webgl='disabled/unavailable';
+  try{const c=document.createElement('canvas'); const gl=c.getContext('webgl')||c.getContext('experimental-webgl');
+    if(gl){const dbg=gl.getExtension('WEBGL_debug_renderer_info'); webgl=dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):'masked';}
+  }catch(e){webgl='error'}
+  let canvas='unavailable';
+  try{const c=document.createElement('canvas'); const ctx=c.getContext('2d'); ctx.textBaseline='top'; ctx.font="14px Arial"; ctx.fillStyle='#f60'; ctx.fillRect(125,1,62,20); ctx.fillStyle='#069'; ctx.fillText('privacyFox',2,15);
+    const d=c.toDataURL(); let h=0; for(let i=0;i<d.length;i++){h=((h<<5)-h)+d.charCodeAt(i); h|=0;} canvas='hash:'+((h>>>0).toString(16));
+  }catch(e){canvas='error'}
+  const ua = override?.ua || nav.userAgent;
+  const platform = override?.platform || nav.platform;
+  const rows=[
+    ['User Agent', ua],
+    ['Platform', platform],
+    ['Language', nav.language],
+    ['Timezone', tz],
+    ['Screen', `${scr.width}x${scr.height}x${scr.colorDepth}`],
+    ['Viewport', `${window.innerWidth}x${window.innerHeight}`],
+    ['CPU cores', nav.hardwareConcurrency ?? 'n/a'],
+    ['Device memory', nav.deviceMemory ?? 'n/a'],
+    ['Touch points', nav.maxTouchPoints ?? 0],
+    ['WebGL', webgl],
+    ['Canvas', canvas],
+    ['Do Not Track', nav.doNotTrack ?? 'unset'],
+  ];
+  document.getElementById('fp').innerHTML=rows.map(([k,v])=>row(k,v)).join('');
+}
+function newFingerprintPreview(){
+  fpPreview = FP_CHOICES[Math.floor(Math.random()*FP_CHOICES.length)];
+  fingerprint(fpPreview);
+  document.getElementById('fp-note').textContent = 'Preview only: browser-level UA/platform are applied at session start. Restart the privacyFox session to get a new real browser fingerprint.';
+}
+async function checkIp(){
+  const ipEl=document.getElementById('ip'); const src=document.getElementById('ip-src'); const btn=document.getElementById('refresh');
+  btn.disabled=true; ipEl.textContent='Checking…'; ipEl.style.color='var(--warn)'; src.textContent='';
+  const endpoints=['https://api.ipify.org?format=json','https://ifconfig.me/ip','https://icanhazip.com/'];
+  for(const url of endpoints){
+    try{
+      const r=await fetch(url,{cache:'no-store'});
+      const t=await r.text();
+      let ip=t.trim();
+      try{const j=JSON.parse(t); ip=(j.ip||j.ip_addr||ip).trim();}catch{}
+      if(!/^[0-9a-fA-F:.]+$/.test(ip)) throw new Error('bad ip');
+      ipEl.textContent=ip; ipEl.style.color='var(--ok)'; src.textContent='Source: '+url;
+      btn.disabled=false; return;
+    }catch(e){}
+  }
+  ipEl.textContent='Unavailable'; ipEl.style.color='var(--warn)';
+  src.textContent='Could not reach IP check endpoint. Connect 1VPN/proxy and retry.';
+  btn.disabled=false;
+}
+fingerprint(); checkIp();
+document.getElementById('refresh').addEventListener('click', checkIp);
+document.getElementById('fp-reset').addEventListener('click', newFingerprintPreview);
+</script>
+</html>

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Launch the privacyFox privileged helper.
+#
+# The helper refuses to run unless it is root, so this wrapper is only ever
+# reached through pkexec (or an explicit `sudo ... --stdio` for development).
+exec python -m privacyfox.helper.daemon "$@"

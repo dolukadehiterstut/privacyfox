@@ -1,0 +1,23 @@
+{
+  "manifest_version": 2,
+  "name": "privacyFox verifier",
+  "version": "1.0.0",
+  "description": "Reports the browser's exit address to the local privacyFox helper. No remote code.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "verifier@privacyfox.io.github",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "https://api.ipify.org/*",
+    "https://ifconfig.me/*",
+    "https://icanhazip.com/*"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "content_security_policy": "script-src 'self'; object-src 'none'"
+}

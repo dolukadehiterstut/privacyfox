@@ -1,0 +1,5 @@
+# privacyFox runtime directories.
+# /run/netns must exist for `ip netns`; /run/privacyfox holds the session
+# tmpfs mounts and is root-only.
+d /run/netns 0755 root root -
+d /run/privacyfox 0700 root root -

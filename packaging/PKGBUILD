@@ -1,0 +1,81 @@
+# Maintainer: privacyFox contributors <maintainers@privacyfox.invalid>
+#
+# Build a release tarball from the repository root first:
+#
+#   tar --exclude=.venv --exclude=dist -czf privacyfox-0.1.0.tar.gz \
+#       --transform 's,^,privacyfox-0.1.0/,' .
+#
+# Then run `makepkg -si` in this directory.  Replace sha256sums=('SKIP') with
+# the real digest for a published package.
+
+pkgname=privacyfox
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Privacy-focused Firefox launcher with a fail-closed network namespace"
+arch=('any')
+url="https://github.com/dolukadehiterstut/privacyfox"
+license=('MIT')
+depends=(
+  'python'
+  'python-pyqt6'
+  'python-yaml'
+  'iproute2'
+  'nftables'
+  'util-linux'
+  'polkit'
+  'firefox'
+)
+makedepends=('python-build' 'python-installer' 'python-hatchling' 'python-wheel')
+install=privacyfox.install
+options=('!strip')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  python -m installer --destdir="$pkgdir" dist/*.whl
+
+  # Privileged helper and native-messaging host.
+  install -Dm755 packaging/privacyfox-helper \
+    "$pkgdir/usr/lib/privacyfox/privacyfox-helper"
+  install -Dm755 verifier/native-host/privacyfox-verifier-host \
+    "$pkgdir/usr/lib/privacyfox/privacyfox-verifier-host"
+
+  # Desktop integration.
+  install -Dm644 packaging/privacyfox.desktop \
+    "$pkgdir/usr/share/applications/io.github.privacyfox.desktop"
+  install -Dm644 logo.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.privacyfox.svg"
+  install -Dm644 packaging/io.github.privacyfox.policy \
+    "$pkgdir/usr/share/polkit-1/actions/io.github.privacyfox.policy"
+  install -Dm644 packaging/privacyfox.tmpfiles \
+    "$pkgdir/usr/lib/tmpfiles.d/privacyfox.conf"
+
+  # Configuration and policy directories.  The browser's mount namespace
+  # bind-mounts /etc/firefox/policies, so it must exist on the host.
+  install -d "$pkgdir/etc/privacyfox/extensions"
+  install -d "$pkgdir/etc/firefox/policies"
+  install -d "$pkgdir/usr/share/privacyfox/extensions"
+  install -Dm644 src/privacyfox/data/extensions/example.yaml.template \
+    "$pkgdir/usr/share/privacyfox/extensions/example.yaml.template"
+
+  # The signed verifier XPI is produced by scripts/build-verifier.sh.  Place
+  # verifier.xpi and verifier.xpi.sha256 next to this PKGBUILD before building
+  # a release; an unsigned archive is refused by release Firefox.
+  if [[ -f verifier.xpi ]]; then
+    install -Dm644 verifier.xpi \
+      "$pkgdir/usr/share/privacyfox/xpi/verifier.xpi"
+    if [[ -f verifier.xpi.sha256 ]]; then
+      install -Dm644 verifier.xpi.sha256 \
+        "$pkgdir/usr/share/privacyfox/xpi/verifier.xpi.sha256"
+    fi
+  else
+    warning "verifier.xpi not found: the package will fail the doctor check"
+  fi
+}

@@ -1,0 +1,7 @@
+{
+  "name": "io.github.privacyfox.verifier",
+  "description": "privacyFox verifier native host",
+  "path": "/usr/lib/privacyfox/privacyfox-verifier-host",
+  "type": "stdio",
+  "allowed_extensions": ["verifier@privacyfox.io.github"]
+}

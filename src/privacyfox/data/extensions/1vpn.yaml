@@ -1,0 +1,94 @@
+slug: 1vpn
+name: 1VPN
+addon_id: 1vpn@example.com
+description: Free, no-account browser VPN extension from AMO.
+homepage: https://1vpn.org/
+xpi: 1vpn-4.2.2.xpi
+xpi_sha256: 112c58e7b7f283e01d0efaee1fb03cee673839588b2b6399a4dc075794c1f302
+requires_account: false
+auto_start: true
+endpoints:
+  # Control/API hosts used by the extension to discover locations and tokens.
+  - host: 1vpn.org
+    ips: [104.21.57.191, 172.67.191.160]
+    ports: [443]
+  - host: 1vpn.co
+    ips: [104.21.87.116, 172.67.143.7]
+    ports: [443]
+  - host: cloudlogcdn.com
+    ips: [104.21.47.84, 172.67.145.249]
+    ports: [443]
+  - host: onevpn.com
+    ips: [104.21.62.248, 172.67.141.57]
+    ports: [443]
+  - host: cloudflaircdn.com
+    ips: [104.21.35.142, 172.67.175.186]
+    ports: [443]
+
+  # Free Amsterdam proxy data endpoints (HTTPS CONNECT, port 443).
+  - host: free-amsterdam-https-1.cloudburstcdn.com
+    ips: [91.221.190.53]
+    ports: [443]
+  - host: free-amsterdam-https-2.cloudflingcdn.com
+    ips: [86.54.28.236]
+    ports: [443]
+  - host: free-amsterdam-https-3.cloudflaracdn.com
+    ips: [86.54.28.106]
+    ports: [443]
+  - host: free-amsterdam-https-4.cloudflaracdn.com
+    ips: [86.54.28.87]
+    ports: [443]
+  - host: free-amsterdam-https-5.cloudflingcdn.com
+    ips: [91.210.109.86]
+    ports: [443]
+  - host: free-amsterdam-https-6.cloudflingcdn.com
+    ips: [86.54.29.49]
+    ports: [443]
+
+  # Free Singapore proxy data endpoints.
+  - host: free-singapore-https-1.cloudburstcdn.com
+    ips: [45.76.176.132]
+    ports: [443]
+  - host: free-singapore-https-2.cloudtimecdn.com
+    ips: [91.242.241.58]
+    ports: [443]
+  - host: free-singapore-https-3.weathercloudapp.com
+    ips: [193.104.75.22]
+    ports: [443]
+  - host: free-singapore-https-4.cloudflingcdn.com
+    ips: [193.104.75.114]
+    ports: [443]
+
+  # Free Los Angeles proxy data endpoints.
+  - host: free-los-angeles-https-1.cloudburstcdn.com
+    ips: [91.236.230.83]
+    ports: [443]
+  - host: free-los-angeles-https-2.cloudtimecdn.com
+    ips: [92.118.126.116]
+    ports: [443]
+  - host: free-los-angeles-https-3.cloudflaracdn.com
+    ips: [185.28.119.197]
+    ports: [443]
+  - host: free-los-angeles-https-4.cloudflaracdn.com
+    ips: [92.118.126.89]
+    ports: [443]
+  - host: free-los-angeles-https-5.cloudflingcdn.com
+    ips: [107.173.227.68]
+    ports: [443]
+  - host: free-los-angeles-https-6.cloudflingcdn.com
+    ips: [107.173.9.70]
+    ports: [443]
+
+preferences: {}
+managed_storage: null
+notes: >-
+  Pinned from AMO 1VPN 4.2.2 (addon 1vpn@example.com, signed). 1VPN is a
+  browser extension VPN, not a system VPN: only Firefox traffic inside the
+  privacyFox namespace is intended to use it. In a fresh ephemeral profile
+  1VPN does not auto-connect; open the extension popup and click Connect, then
+  run the leak test. The signed XPI contains hardcoded free-tier proxy
+  credentials and broad permissions (<all_urls>, webRequest, scripting);
+  privacyFox does not persist those credentials outside the XPI. Keep
+  1VPN's "spoof geolocation" setting disabled; privacyFox already disables
+  WebRTC and enforces RFP. Endpoint IPs are pinned at profile authoring time
+  and should be refreshed when the vendor changes infrastructure.
