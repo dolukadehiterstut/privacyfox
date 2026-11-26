@@ -14,7 +14,7 @@ from typing import Final
 
 APP_NAME: Final = "privacyFox"
 APP_ID: Final = "io.github.privacyfox"
-VERSION: Final = "0.1.0"
+VERSION: Final = "0.1.1"
 USER_AGENT: Final = f"{APP_NAME}/{VERSION}"
 
 # ---------------------------------------------------------------------------

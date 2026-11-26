@@ -2,14 +2,14 @@
 #
 # Build a release tarball from the repository root first:
 #
-#   tar --exclude=.venv --exclude=dist -czf privacyfox-0.1.0.tar.gz \
-#       --transform 's,^,privacyfox-0.1.0/,' .
+#   tar --exclude=.venv --exclude=dist -czf privacyfox-0.1.1.tar.gz \
+#       --transform 's,^,privacyfox-0.1.1/,' .
 #
 # Then run `makepkg -si` in this directory.  Replace sha256sums=('SKIP') with
 # the real digest for a published package.
 
 pkgname=privacyfox
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Privacy-focused Firefox launcher with a fail-closed network namespace"
 arch=('any')
