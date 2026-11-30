@@ -1,139 +1,177 @@
 # Extension profiles
 
-A profile is a YAML file that describes one browser VPN extension. It is the
-only place where extension-specific knowledge lives, which keeps the
-privileged code generic.
+An extension profile is a YAML file that tells privacyFox which VPN extension
+to install, how to verify it, and which network endpoints the sandbox may reach.
+Profiles are data, not code. A bad profile is rejected before the session starts.
 
-Profiles are loaded from, in order:
+## Where profiles are loaded from
 
-1. the package's `data/extensions` directory (templates only),
-2. `$XDG_CONFIG_HOME/privacyfox/extensions` (default
-   `~/.config/privacyfox/extensions`),
-3. `/etc/privacyfox/extensions`,
-4. `/usr/share/privacyfox/extensions`.
+Profile discovery is handled by `ProfileCatalog`/`Settings` (`src/privacyfox/config.py`).
+Typical locations:
 
-`PRIVACYFOX_PROFILE_DIR` prepends additional directories (colon-separated).
-When two profiles share a slug, the later directory wins.
+- packaged data: `/usr/share/privacyfox/extensions`
+- system config: `/etc/privacyfox/extensions`
+- user config: `~/.config/privacyfox/extensions`
+- extra dirs: `PRIVACYFOX_PROFILE_DIR` (colon-separated)
 
-## Schema
+Use `privacyfox list` to see discovered profiles and `privacyfox doctor` to validate them.
 
-```yaml
-slug: my-vpn
-name: My VPN
-addon_id: my-vpn@example.invalid
-description: A free, no-account, auto-connect extension.
-homepage: https://example.invalid/
-xpi: my-vpn.xpi
-xpi_sha256: "<64 hex characters>"
-requires_account: false
-auto_start: true
-endpoints:
-  - host: api.example.invalid
-    ips: [203.0.113.10]
-    ports: [443]
-  - host: proxy.example.invalid
-    ips: [203.0.113.11, 203.0.113.12]
-    ports: [443, 8080]
-preferences:
-  network.proxy.type: 1
-managed_storage:
-  autoConnect: true
-notes: Free text shown in the GUI tooltip.
+## Step-by-step: write a profile
+
+### 1. Pick a compatible extension
+
+The extension must be:
+
+- **No account required**. privacyFox does not store credentials.
+- **Auto-connect**. The kill switch is closed before Firefox can be clicked.
+- **Signed**. Release Firefox rejects unsigned extensions.
+- **Inspectable**. Prefer a stable AMO listing and documented behavior.
+
+If an extension needs login, manual connect, random local proxy ports, or broad content-script behavior, it is a poor fit.
+
+### 2. Download and pin the XPI
+
+Download the exact XPI you intend to ship/use. Compute its SHA-256:
+
+```sh
+sha256sum my-vpn.xpi
 ```
 
-### Required fields
+Inspect metadata and confirm add-on ID:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `slug` | string | Lowercase letters, digits and `-`; unique identifier |
-| `name` | string | Display name |
-| `addon_id` | string | Must match the id inside the XPI manifest |
-| `xpi` | path | Signed XPI; relative paths resolve against the YAML file |
-| `xpi_sha256` | string | Pinned SHA-256 of the XPI |
-| `endpoints` | list | At least one host the extension contacts |
+```sh
+python - <<'PY'
+from pathlib import Path
+from privacyfox.extensions.loader import inspect_xpi, describe
+print(describe(inspect_xpi(Path("my-vpn.xpi"))))
+PY
+```
 
-### Optional fields
+Record:
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `description` | empty | Shown in the profile list |
-| `homepage` | empty | Shown in the tooltip |
-| `notes` | empty | Shown in the tooltip |
-| `preferences` | empty | Extra Firefox preferences |
-| `managed_storage` | none | `3rdparty` managed storage object |
+- `addon_id` (from manifest `browser_specific_settings.gecko.id`)
+- `xpi_sha256` (64-char hex digest)
+- signed status
 
-### Rejected values
+Re-pinning is deliberate. If the vendor publishes a new XPI, the digest changes and startup should fail closed until you review and update the profile.
 
-- `requires_account: true` — privacyFox never stores credentials, and the
-  profile is ephemeral.
-- `auto_start: false` — the sandbox cannot click a connect button, and the
-  kill switch is already closed.
-- IPv6 addresses anywhere.
-- A missing or malformed `xpi_sha256`.
-- A preference that tries to change a locked hardening value.
+### 3. Discover endpoints
 
-## Endpoints
+The allowlist must include **both** control/bootstrap endpoints and proxy/data endpoints. Missing proxy endpoints causes connect-then-fail behavior; missing control endpoints can prevent startup.
 
-`endpoints` is the allowlist. It must contain **both**:
+Safe discovery workflow (use a disposable VM/profile):
 
-- the control/bootstrap endpoints the extension uses to discover and configure
-  its proxy, and
-- the proxy data endpoints that carry browser traffic.
+1. Install the extension in a normal Firefox profile.
+2. Open DevTools -> Network. Enable persistent logs.
+3. Start/connect the extension and load a few test pages.
+4. Record domains/IPs/ports the extension uses for control and tunneling.
+5. Resolve domains to IPv4 addresses and verify ownership/provider documentation where possible.
+6. Repeat across time/regions if the extension rotates endpoints.
 
-Allowing only the bootstrap produces an extension that connects and then
-cannot proxy anything. The session will fail verification, which is the
-correct outcome, but it is confusing to debug.
+Commands that help:
 
-Each endpoint:
+```sh
+# Resolve candidate hosts
+getent ahostsv4 api.example.invalid
+
+# Inspect XPI contents
+unzip -p my-vpn.xpi manifest.json | jq .
+```
+
+Capture only what the extension needs. Do not add broad wildcard-like assumptions; every endpoint widens the allowlist.
+
+### 4. Decide IP pinning
+
+Each endpoint has:
 
 | Key | Meaning |
 | --- | --- |
 | `host` | Hostname or IPv4 literal |
 | `ips` | Pinned IPv4 addresses; strongly recommended |
-| `ports` | Optional ports; defaults to `80, 443, 8080, 8443` |
+| `ports` | Allowed TCP ports; defaults to `80,443,8080,8443` when omitted/profile default applies |
 
-Pinning `ips` makes startup deterministic and independent of the host
-resolver. If some endpoint leaves `ips` empty, the host resolver may run before
-lockdown, but every returned IPv4 address must already be pinned on another
-endpoint in the same profile. A profile with no pinned IPv4 addresses cannot
-bootstrap an allowlist from DNS and fails closed. CDN rotations therefore need
-a reviewed profile update instead of being accepted automatically.
+Pin `ips` whenever possible. If `ips` is empty, privacyFox may resolve before lockdown, but it accepts answers only when they are already present in the profile-wide pinned allowlist. A profile with no pinned IPv4 addresses cannot bootstrap an allowlist from DNS and fails closed.
 
-`/etc/hosts` inside the sandbox maps each hostname to the first pinned
-address. A hostname with several addresses is allowed in nftables but only the
-first is used for name resolution; list the primary address first.
+CDN rotation: if a provider rotates IPs, startup may fail closed. Review the new IPs, confirm they belong to the provider, update YAML deliberately, and re-test.
 
-## Pinning an XPI
+### 5. Write YAML
 
-1. Download the signed XPI from the vendor or from addons.mozilla.org.
-2. Verify that it is signed and that the add-on id matches:
+Create `~/.config/privacyfox/extensions/my-vpn.yaml`:
 
-   ```sh
-   python - <<'PY'
-   from pathlib import Path
-   from privacyfox.extensions.loader import inspect_xpi, describe
-   print(describe(inspect_xpi(Path("my-vpn.xpi"))))
-   PY
-   ```
+```yaml
+slug: my-vpn
+name: My VPN
+addon_id: addon@example.com
+description: Free, no-account browser VPN extension.
+homepage: https://example.com/
+xpi: /usr/share/privacyfox/xpi/my-vpn.xpi
+xpi_sha256: "<64 hex sha256>"
+requires_account: false
+auto_start: true
+endpoints:
+  # Control/bootstrap
+  - host: api.example.com
+    ips: [203.0.113.10]
+    ports: [443]
 
-3. Compute the digest:
+  # Proxy/data
+  - host: proxy-1.example.net
+    ips: [198.51.100.20]
+    ports: [443, 8443]
 
-   ```sh
-   sha256sum my-vpn.xpi
-   ```
+preferences: {}
+managed_storage: null
+notes: "Document how endpoints were discovered and when they were last reviewed."
+```
 
-4. Put the digest in `xpi_sha256`. The helper refuses to start if the file on
-   disk does not match.
+`xpi` may be absolute or relative to the profile file. For packaged installs, prefer absolute paths under `/usr/share/privacyfox/xpi/`.
 
-Re-pinning is a deliberate act. When the vendor publishes a new version, the
-profile will fail closed until you review the new archive and update the
-digest. This is the intended trade-off: no silent extension updates.
+### 6. Validate
+
+```sh
+privacyfox list
+privacyfox doctor
+```
+
+Fix any schema, digest, signature, or endpoint errors before testing.
+
+### 7. Run leak tests
+
+Start the profile and run the manual checks in [`docs/leak-testing.md`](leak-testing.md). A profile that fails IP/DNS/IPv6/WebRTC/direct-egress checks must not be used.
+
+## Schema reference
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `slug` | string | Stable ID, lowercase, used by CLI |
+| `name` | string | Human-readable label |
+| `addon_id` | string | AMO/manifest gecko id |
+| `xpi` | string | Path to XPI (absolute or relative to YAML) |
+| `xpi_sha256` | string | SHA-256 of the XPI |
+| `requires_account` | bool | Must be `false` |
+| `auto_start` | bool | Must be `true` |
+| `endpoints` | list | Allowed control/proxy hosts |
+| `preferences` | mapping | Optional Firefox prefs; cannot weaken locked prefs |
+| `managed_storage` | mapping/null | Optional `browser.storage.managed` values |
+| `notes` | string | Free-form operator notes |
+
+## Validation rules
+
+privacyFox rejects:
+
+- missing/invalid required fields
+- `requires_account: true`
+- `auto_start: false`
+- IPv6 endpoints or addresses
+- bad/missing SHA-256
+- XPI add-on ID mismatch
+- unsigned XPI (where signature required)
+- attempts to override locked security preferences
+- unpinned DNS answers outside the profile allowlist
 
 ## Managed storage
 
-Some extensions read `chrome.storage.managed` to enable auto-connect without
-an account. The `managed_storage` mapping is delivered through Firefox's
-`3rdparty` policy, keyed by `addon_id`:
+Some extensions read `chrome.storage.managed` for auto-connect. Example:
 
 ```yaml
 managed_storage:
@@ -143,40 +181,9 @@ managed_storage:
 
 Only use keys the extension documents. privacyFox does not interpret them.
 
-## Preferences
+## Security notes
 
-`preferences` are merged into `user.js` after the hardening set. A profile may
-add compatibility preferences, but it may not override the locked ones. The
-locked set includes RFP, letterboxing, WebRTC, disk cache, history, telemetry,
-DoH and extension updates.
-
-A profile that tries to weaken a locked preference is rejected at load time
-with a `ConfigError`.
-
-## Example: adding a profile
-
-```sh
-mkdir -p ~/.config/privacyfox/extensions
-cp /usr/share/privacyfox/extensions/example.yaml.template \
-   ~/.config/privacyfox/extensions/my-vpn.yaml
-# edit slug, name, addon_id, xpi, xpi_sha256 and endpoints
-privacyfox list
-privacyfox doctor
-privacyfox start my-vpn
-```
-
-## Choosing an extension
-
-The project does not bundle a VPN extension. When evaluating one, prefer:
-
-- no account and no email requirement,
-- automatic connect on startup,
-- a documented, stable set of proxy endpoints,
-- a signed AMO listing,
-- no broad host permissions beyond what proxying needs,
-- no content scripts that inject into every page.
-
-Avoid extensions that require a login, that randomise their own timezone or
-user agent, or that cannot auto-connect. Those either cannot work in an
-ephemeral profile or add fingerprinting surface that privacyFox cannot
-control.
+- `endpoints` are the network trust boundary. Keep them minimal.
+- Pin IPs and XPI digests. Do not accept silent updates.
+- Re-run leak tests after extension updates, endpoint changes, or Firefox upgrades.
+- A pinned malicious extension is still malicious; pinning protects integrity, not intent.

@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(14, 0, 14, 6)
         version = QLabel(f"privacyFox {VERSION}", footer)
         version.setStyleSheet(f"color: {theme.TEXT_FAINT}; font-size: 11px;")
-        repo = QLabel('<a href="https://github.com/dolukadehiterstut/privacyfox" style="color:#7aa2f7;">GitHub</a>', footer)
+        repo = QLabel('<a href="https://github.com/nxaxa/privacyfox" style="color:#7aa2f7;">GitHub</a>', footer)
         repo.setOpenExternalLinks(True)
         repo.setStyleSheet(f"color: {theme.TEXT_FAINT}; font-size: 11px;")
         disk = QLabel("No disk traces · tmpfs session", footer)

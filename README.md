@@ -79,7 +79,7 @@ verification stays on. `privacyfox doctor` must show no `✗` failures before yo
 start a real session.
 
 ```bash
-git clone https://github.com/dolukadehiterstut/privacyfox.git
+git clone https://github.com/nxaxa/privacyfox.git
 cd privacyfox
 
 python -m venv .venv
@@ -132,6 +132,11 @@ export PRIVACYFOX_REQUIRE_VERIFICATION=0
 - **Firefox** 128+
 - **System packages**: `iproute2`, `nftables`, `util-linux` (`setpriv`, `mount`), `bubblewrap` (`bwrap`), `polkit`
 - **Python deps**: `PyQt6`, `PyYAML`
+
+### Platform support
+
+- **Arch Linux (primary):** development and packaging target. Packaging files live in `packaging/`.
+- **Debian / Ubuntu / Fedora:** expected to work with equivalent packages, but currently **untested** by this repository's CI/manual release checklist. You may need to adjust package names, polkit paths, Firefox policy directories, and kernel/sysctl defaults. Run `privacyfox doctor` and treat failures as blockers.
 
 Check everything with:
 
@@ -289,7 +294,7 @@ include `media.peerconnection.enabled=false`,
 
 These are best-effort Firefox preferences. Do **not** assume RFP is protecting
 WebRTC in persona mode, because personas disable RFP. Verify with the manual
-checks in [`docs/leak-test.md`](docs/leak-test.md) after any profile or Firefox
+checks in [`docs/leak-testing.md`](docs/leak-testing.md) after any profile or Firefox
 upgrade. If a leak test shows a local address, treat the session as failed.
 
 ---
@@ -597,6 +602,18 @@ tests/                   unit/integration tests
 
 ---
 
+## Documentation
+
+- [`THREAT-MODEL.md`](THREAT-MODEL.md) — security boundaries and invariants
+- [`docs/architecture.md`](docs/architecture.md) — module map and session lifecycle
+- [`docs/extension-profiles.md`](docs/extension-profiles.md) — profile schema and step-by-step authoring
+- [`docs/leak-testing.md`](docs/leak-testing.md) — reproducible manual leak tests
+- [`docs/comparison.md`](docs/comparison.md) — honest comparison with related tools
+- [`SECURITY.md`](SECURITY.md) — vulnerability reporting
+- [`CHANGELOG.md`](CHANGELOG.md) — notable changes
+
+---
+
 ## Contributing / Dev Notes
 
 - Keep changes fail-closed where security-sensitive.
@@ -608,7 +625,7 @@ tests/                   unit/integration tests
 
 ## Repository
 
-https://github.com/dolukadehiterstut/privacyfox
+https://github.com/nxaxa/privacyfox
 
 ## License
 

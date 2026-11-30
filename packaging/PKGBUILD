@@ -13,7 +13,7 @@ pkgver=0.1.1
 pkgrel=1
 pkgdesc="Privacy-focused Firefox launcher with a fail-closed network namespace"
 arch=('any')
-url="https://github.com/dolukadehiterstut/privacyfox"
+url="https://github.com/nxaxa/privacyfox"
 license=('MIT')
 depends=(
   'python'
