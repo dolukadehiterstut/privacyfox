@@ -24,6 +24,7 @@ Most “browser VPN” setups fail in messy ways: DNS leaks, IPv6 leaks, proxy b
 - **Default-drop nftables egress**: only pinned VPN/proxy endpoints/ports allowed.
 - **Host-side guard rules** on the veth pair as a second layer.
 - **DNS leak protection**: no resolver in namespace; hostnames resolved before lockdown and pinned in `/etc/hosts`; port 53 blocked.
+- **Resolver allowlist**: DNS answers are accepted only if they are already pinned in the reviewed profile; stale or rotated IPs fail closed.
 - **IPv6 leak protection**: IPv6 disabled in namespace and dropped by firewall rules.
 - **Fail-closed verification**: session becomes protected only after exit IP differs from real IP.
 
@@ -39,7 +40,9 @@ Most “browser VPN” setups fail in messy ways: DNS leaks, IPv6 leaks, proxy b
   - Zen: Linux / Windows
 - **New fingerprint button**: restarts session with a fresh ephemeral identity (and new random Firefox persona when Random is selected).
 - **Anti-fingerprinting hardening**: Fingerprinting Protection (FPP), WebGL disabled, WebAudio disabled, referer trimming, device sensors disabled, etc.
-- **Honest caveat**: spoofing a non-Firefox browser UA from Firefox can create engine-level mismatches detectable by advanced fingerprinting.
+- **Explicit WebRTC lockdown**: peer connections, media devices, mDNS/IP obfuscation, TURN/ICE servers and document-supplied ICE servers are disabled and policy-locked.
+- **Coherent personas**: each persona carries UA, platform, timezone, Accept-Language, locale, window-size and font preferences together.
+- **Honest caveat**: spoofing a non-Firefox browser UA from Firefox can create engine-level mismatches detectable by advanced fingerprinting. Personas do **not** change the host OS timezone, physical screen, GPU or installed fonts.
 
 ### GUI & UX
 - **PyQt6 desktop GUI** (no Electron/web UI).
@@ -71,6 +74,10 @@ Most “browser VPN” setups fail in messy ways: DNS leaks, IPv6 leaks, proxy b
 
 ## Quick Start (from source)
 
+The secure default requires the signed verifier extension and native host, and
+verification stays on. `privacyfox doctor` must show no `✗` failures before you
+start a real session.
+
 ```bash
 git clone https://github.com/dolukadehiterstut/privacyfox.git
 cd privacyfox
@@ -81,23 +88,39 @@ python -m venv .venv
 # Install helper/polkit/native host (asks for sudo once)
 scripts/install-dev.sh
 
-# Run doctor
+# Secure start also needs a signed verifier XPI plus its .sha256 sidecar under
+# /usr/local/share/privacyfox/xpi/. If you build it yourself, signing needs
+# AMO_JWT_ISSUER and AMO_JWT_SECRET:
+#   scripts/build-verifier.sh --sign --install
+
+# Run doctor: verification must be enabled and every check must pass
 PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper \
 PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host \
-PRIVACYFOX_REQUIRE_VERIFICATION=0 \
+PRIVACYFOX_VERIFIER_XPI=/usr/local/share/privacyfox/xpi/verifier.xpi \
 .venv/bin/privacyfox doctor
 ```
 
-Start GUI:
+Start GUI with the secure default (do not set `PRIVACYFOX_REQUIRE_VERIFICATION=0`):
 
 ```bash
 PRIVACYFOX_HELPER=/usr/local/lib/privacyfox/privacyfox-helper \
 PRIVACYFOX_NATIVE_HOST=/usr/local/lib/privacyfox/privacyfox-verifier-host \
-PRIVACYFOX_REQUIRE_VERIFICATION=0 \
+PRIVACYFOX_VERIFIER_XPI=/usr/local/share/privacyfox/xpi/verifier.xpi \
 .venv/bin/privacyfox gui
 ```
 
-> `PRIVACYFOX_REQUIRE_VERIFICATION=0` is for **dev/lab** use when a signed verifier flow is unavailable. It removes leak-test proof. **Do not use for real sensitive browsing.**
+### Development / lab only — not for sensitive browsing
+
+> **Warning:** the commands below disable exit-address verification. The state
+> can become `Protected` without proof that traffic is leaving through the
+> tunnel. Use a disposable VM and non-sensitive sites only. Never use this for
+> real accounts, messages or browsing.
+
+```bash
+# LAB ONLY: removes leak-test proof
+export PRIVACYFOX_REQUIRE_VERIFICATION=0
+.venv/bin/privacyfox gui
+```
 
 ---
 
@@ -232,11 +255,73 @@ Pick how you want the browser to “look” to websites:
 Use **New fingerprint** to restart the session and get a fresh identity.
 
 ### Geek view (important)
-- Persona spoofing sets coherent overrides like `general.useragent.override`, `general.platform.override`, `general.oscpu.override`, `general.appversion.override`.
+A persona is one selected object, used for both `user.js` and Firefox's
+environment. It sets `general.useragent.override`, `general.platform.override`,
+`general.oscpu.override`, `general.appversion.override`,
+`general.useragent.locale`, `intl.accept_languages`, `TZ`,
+`privacy.window.maxInnerWidth`, `privacy.window.maxInnerHeight` and
+`font.system.whitelist` from the same definition.
+
 - **Firefox does not let RFP and UA override play nicely**: RFP ignores `general.useragent.override`. For persona spoofing, privacyFox disables RFP and uses **FPP + hardening** instead.
 - Non-Firefox UAs (Chrome/Safari/Edge/Zen UA strings) on a Firefox engine can cause **engine-level mismatches** (JS APIs, objects, behavior). Advanced fingerprinting can detect this.
 - **Best coherence:** use `Random (Firefox)` or a Firefox persona.
-- **No claim of 100% undetectability.** Fingerprinting is multi-signal (network, behavior, fonts, GPU, timing, etc.).
+- **Timezone:** `TZ` is set for the browser process. The host OS timezone is unchanged, and no claim is made that every JS timezone API is overridden.
+- **Accept-Language/locale:** `intl.accept_languages`, `general.useragent.locale`, `LANG`, `LC_ALL` and `LANGUAGE` come from the persona. This does not install a new system locale.
+- **Screen size:** `privacy.window.maxInnerWidth/Height` cap the inner window to the persona's dimensions. Firefox still sees the real `screen.width`/`screen.height` from the display server; the window manager may not honour the cap exactly.
+- **Fonts:** `font.system.whitelist` is narrowed to a small set chosen for the persona. The fonts are **not installed**; missing fonts on a Linux host remain detectable.
+- **No claim of 100% undetectability.** Fingerprinting is multi-signal (network, behavior, GPU, timing, actual installed fonts, etc.).
+
+---
+
+## WebRTC and local-address leaks
+
+WebRTC is disabled explicitly, not only through RFP. The locked preferences
+include `media.peerconnection.enabled=false`,
+`media.peerconnection.ice.no_host=true`,
+`media.peerconnection.ice.default_address_only=true`,
+`media.peerconnection.ice.relay_only=true`,
+`media.peerconnection.ice.proxy_only=true`,
+`media.peerconnection.ice.obfuscate_host_addresses=true`,
+`media.peerconnection.turn.disable=true`,
+`media.peerconnection.use_document_iceservers=false`,
+`media.navigator.enabled=false` and the deprecated
+`media.navigator.mozgetusermedia.enabled=false`.
+
+These are best-effort Firefox preferences. Do **not** assume RFP is protecting
+WebRTC in persona mode, because personas disable RFP. Verify with the manual
+checks in [`docs/leak-test.md`](docs/leak-test.md) after any profile or Firefox
+upgrade. If a leak test shows a local address, treat the session as failed.
+
+---
+
+## DNS pinning and stale IPs
+
+Profile endpoints may carry pinned IPv4 addresses. Those addresses are used
+directly and no resolver is consulted. If an endpoint has no pinned IPs, the
+host resolver may be used **only** when every returned address is already in
+the profile-wide allowlist of pinned IPs. There is no allowlist to inherit if a
+profile pins nothing, so the session fails closed.
+
+This is deliberate: CDN records rotate. A rotated IP is not automatically
+trusted just because the system resolver returned it. Review the new address,
+confirm it belongs to the VPN provider, update the YAML endpoint list, and then
+start a new session. Expect temporary connection failures after a rotation;
+that is safer than silently widening the firewall.
+
+---
+
+## X11 vs Wayland
+
+The filesystem sandbox passes exactly one local display socket: `WAYLAND_DISPLAY`
+when present, otherwise `DISPLAY`. No DBus session bus or SSH agent is passed.
+
+- **Wayland (preferred):** clients are isolated from one another by the
+  compositor. The compositor is still trusted.
+- **X11:** any X client may be able to inspect other windows, clipboard content
+  and input events. Browser sandboxing does not fix this. `privacyfox doctor`
+  shows a warning on X11 and recommends Wayland.
+- No display socket means no GUI session. Use a dedicated X server or a Wayland
+  session rather than sharing a general-purpose X11 desktop.
 
 ---
 

@@ -98,13 +98,18 @@ configured DoH endpoint, revealing the destination.
 
 **Mitigation:**
 - The namespace has no resolver; `/etc/resolv.conf` is comment-only.
-- Hostnames are resolved on the host before lockdown and pinned in
-  `/etc/hosts`.
+- Addresses already pinned in the profile are used directly.
+- Host-side resolver answers for unpinned hostnames are accepted only when
+  they are contained in the profile-wide allowlist of pinned IPv4 addresses.
+  A profile with no pinned addresses cannot bootstrap an allowlist from DNS.
+- Accepted answers are pinned in `/etc/hosts` and in the firewall rules.
 - Port 53 is dropped for TCP and UDP, even to allowed addresses.
 - DoH is disabled and locked in the policy file.
 
 **Residual risk:** an extension that hardcodes an IP address can still connect
 to it if that IP is in the allowlist. The allowlist is the trust boundary.
+CDN rotation can temporarily break a session; the operator must review and
+re-pin changed addresses rather than letting DNS widen the ruleset.
 
 ### 5.3 IPv6 leak
 
@@ -136,16 +141,23 @@ is a deliberate user action, not a trace left by the browser.
 **Threat:** a site identifies the browser or the user across sessions.
 
 **Mitigation:**
-- `privacy.resistFingerprinting` and letterboxing are enabled and locked.
-- WebGL, WebRTC, media devices, gamepads, sensors, battery and performance
-  timing are disabled.
-- Locale, language, timezone and user agent behaviour are fixed; the project
-  deliberately does **not** randomise them per session.
-- Fonts are restricted to a small common set and downloadable fonts are
-  disabled.
+- In the default non-persona hardening set, `privacy.resistFingerprinting` and
+  letterboxing are enabled. The explicit persona selector disables RFP because
+  RFP ignores UA overrides, then uses FPP plus the rest of the hardening set.
+- WebRTC is disabled with explicit, policy-locked ICE, TURN, mDNS and media
+  device preferences. WebGL, gamepads, sensors, battery and performance timing
+  are disabled.
+- A persona supplies UA, platform, locale, Accept-Language, timezone, maximum
+  inner window size and a font allowlist as one coherent selection. The same
+  object is used for `user.js` and the browser environment.
+- Downloadable fonts are disabled.
 
-**Residual risk:** RFP is effective but not perfect; a determined site can
-still build a statistical fingerprint from behaviour and network timing.
+**Residual risk:** personas do not change the OS timezone, physical screen, GPU
+or installed font set. Firefox still reports the real display size, and a
+non-Firefox UA on a Firefox engine creates detectable engine mismatches. RFP is
+effective but not perfect; a determined site can still build a statistical
+fingerprint from behaviour, timing and the unspoofed signals above. WebRTC
+preferences are best-effort and must be verified with the leak-test runbook.
 
 ### 5.6 Extension tampering
 
@@ -208,14 +220,18 @@ persistent state there.
 - Only one local X11 or Wayland socket is bind-mounted. No DBus session bus or
   SSH agent socket is passed. Xauthority, when needed, is bind-mounted at a
   sandbox path rather than exposing the home file.
+- Wayland is preferred because the compositor isolates clients. On X11, other
+  X clients may inspect windows, clipboard content and input events; the doctor
+  emits a visible X11 warning.
 - Missing `bwrap` or a failed sandbox start is a hard error. Disabling the
   sandbox requires the explicit `PRIVACYFOX_SANDBOX=none` setting, which is
   warned about in the doctor and GUI.
 
 **Residual risk:** this is not a complete host-compromise boundary. Kernel
 exploits, an exposed display socket, or a malicious extension with local access
-can still cause harm. `PRIVACYFOX_SANDBOX=none` removes this mitigation
-entirely.
+can still cause harm. On X11, the display socket alone weakens isolation from
+other desktop clients. `PRIVACYFOX_SANDBOX=none` removes the filesystem
+mitigation entirely.
 
 ## 6. Out of scope
 
@@ -244,3 +260,5 @@ tests where possible and reviewed by hand where not.
 9. No component writes logs to disk by default.
 10. Firefox never runs as root.
 11. Firefox runs under `bwrap` unless `PRIVACYFOX_SANDBOX=none` is explicit.
+12. DNS results cannot add addresses outside the profile's pinned allowlist.
+13. WebRTC and media-device preferences cannot be overridden by a profile.

@@ -8,6 +8,8 @@ import pytest
 from helpers import make_profile
 from privacyfox.core.policies import (
     HARDENING_PREFERENCES,
+    LOCKED_PREFERENCES,
+    POLICY_LOCKED_PREFERENCES,
     build_policies,
     build_user_js,
     merged_preferences,
@@ -27,6 +29,73 @@ def test_user_js_contains_core_hardening(tmp_path: Path) -> None:
     assert 'user_pref("places.history.enabled", false);' in text
     assert 'user_pref("toolkit.telemetry.enabled", false);' in text
     assert text.count('user_pref("privacy.resistFingerprinting", true);') == 1
+
+
+def test_user_js_disables_webrtc_and_media_devices(tmp_path: Path) -> None:
+    profile = make_profile(tmp_path)
+    text = build_user_js(profile)
+    required = {
+        "media.peerconnection.enabled": "false",
+        "media.peerconnection.default_iceservers": '"[]"',
+        "media.peerconnection.ice.default_address_only": "true",
+        "media.peerconnection.ice.link_local": "false",
+        "media.peerconnection.ice.loopback": "false",
+        "media.peerconnection.ice.no_host": "true",
+        "media.peerconnection.ice.obfuscate_host_addresses": "true",
+        "media.peerconnection.ice.obfuscate_host_addresses.blocklist": '""',
+        "media.peerconnection.ice.proxy_only": "true",
+        "media.peerconnection.ice.proxy_only_if_behind_proxy": "true",
+        "media.peerconnection.ice.proxy_only_if_pbmode": "true",
+        "media.peerconnection.ice.relay_only": "true",
+        "media.peerconnection.turn.disable": "true",
+        "media.peerconnection.use_document_iceservers": "false",
+        "media.navigator.enabled": "false",
+        "media.navigator.mozgetusermedia.enabled": "false",
+    }
+    for key, value in required.items():
+        line = f"user_pref({json.dumps(key)}, {value});"
+        assert line in text
+
+
+def test_webrtc_preferences_are_locked_against_profiles(tmp_path: Path) -> None:
+    keys = (
+        "media.peerconnection.enabled",
+        "media.peerconnection.ice.no_host",
+        "media.peerconnection.ice.default_address_only",
+        "media.peerconnection.ice.relay_only",
+        "media.peerconnection.ice.proxy_only",
+        "media.peerconnection.ice.obfuscate_host_addresses",
+        "media.peerconnection.turn.disable",
+        "media.peerconnection.use_document_iceservers",
+        "media.navigator.enabled",
+    )
+    for key in keys:
+        assert key in LOCKED_PREFERENCES
+        assert key in POLICY_LOCKED_PREFERENCES
+    profile = make_profile(
+        tmp_path,
+        preferences={"media.peerconnection.ice.no_host": False},
+    )
+    with pytest.raises(ConfigError, match="locked preference"):
+        merged_preferences(profile)
+
+
+def test_policy_file_locks_webrtc_preferences(tmp_path: Path) -> None:
+    profile = make_profile(tmp_path)
+    policies = build_policies(
+        profile,
+        vpn_xpi_url="file:///tmp/vpn.xpi",
+        verifier_xpi_url=None,
+    )["policies"]
+    preferences = policies["Preferences"]
+    for key in (
+        "media.peerconnection.enabled",
+        "media.peerconnection.ice.no_host",
+        "media.peerconnection.ice.proxy_only",
+        "media.navigator.enabled",
+    ):
+        assert preferences[key]["Status"] == "locked"
+    assert preferences["media.navigator.enabled"]["Value"] is False
 
 
 def test_profile_can_add_safe_preferences(tmp_path: Path) -> None:

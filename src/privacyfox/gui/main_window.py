@@ -223,7 +223,7 @@ class MainWindow(QMainWindow):
         self.persona_combo = QComboBox(controls)
         self.persona_combo.addItem("Random (Firefox)", "random")
         for key, persona in FINGERPRINT_PERSONAS.items():
-            self.persona_combo.addItem(persona["label"], key)
+            self.persona_combo.addItem(persona.label, key)
         self.persona_combo.setToolTip(
             "Choose a spoofed browser/OS persona. Firefox personas are most coherent; "
             "other browser UAs may have detectable engine mismatches."

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from privacyfox.browsers import firefox as firefox_launch
+from privacyfox.core.profile import select_persona
 from privacyfox.errors import DependencyError
 from privacyfox.models import NetworkLayout, SessionPaths
 
@@ -95,3 +96,33 @@ def test_build_spec_fails_closed_when_bwrap_is_missing(
             host_environment={"DISPLAY": ":0"},
             sandbox="bwrap",
         )
+
+
+def test_build_environment_uses_persona_timezone_and_locale(tmp_path: Path) -> None:
+    persona = select_persona("firefox-windows")
+    environment = firefox_launch.build_environment(
+        {}, _paths(tmp_path), persona=persona
+    )
+    assert environment["TZ"] == "America/New_York"
+    assert environment["LANG"] == persona.environment_locale
+    assert environment["LC_ALL"] == persona.environment_locale
+    assert environment["LANGUAGE"] == "en_US:en"
+
+
+def test_build_spec_propagates_persona_to_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(firefox_launch.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    persona = select_persona("firefox-macos")
+    spec = firefox_launch.build_spec(
+        layout=_layout(),
+        paths=_paths(tmp_path),
+        firefox=_firefox(tmp_path),
+        uid=1000,
+        gid=1000,
+        host_environment={"WAYLAND_DISPLAY": "wayland-0"},
+        sandbox="bwrap",
+        persona=persona,
+    )
+    assert spec.environment["TZ"] == "America/Los_Angeles"
+    assert spec.environment["MOZ_ENABLE_WAYLAND"] == "1"

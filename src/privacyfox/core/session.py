@@ -30,7 +30,7 @@ from privacyfox.constants import (
 )
 from privacyfox.core.command import CommandRunner, SubprocessRunner
 from privacyfox.core.netns import NetworkManager, detect_uplink
-from privacyfox.core.profile import SessionProfile
+from privacyfox.core.profile import FingerprintPersona, SessionProfile, select_persona
 from privacyfox.core.verify import compare, fetch_real_ip, read_result, wait_for_result
 from privacyfox.errors import (
     ConfigError,
@@ -217,6 +217,7 @@ class Session:
     def _prepare_and_launch(self) -> None:
         request = self.request
         self._check_cancel()
+        persona: FingerprintPersona = select_persona(request.fingerprint_persona)
         self._real_ip = fetch_real_ip()
         if request.require_verification and self._real_ip is None:
             raise VerificationError(
@@ -256,6 +257,7 @@ class Session:
             require_signature=request.require_signature,
             native_host_path=request.native_host_path,
             fingerprint_persona=request.fingerprint_persona,
+            persona=persona,
         )
         self._profile_session = profile_session
         profile_session.prepare(mount=request.mount_profile)
@@ -280,6 +282,7 @@ class Session:
             host_environment=request.host_environment,
             host_home=request.host_home,
             sandbox=request.sandbox,
+            persona=persona,
         )
         spec_path = paths.runtime / "launch.json"
         write_spec(spec_path, spec)

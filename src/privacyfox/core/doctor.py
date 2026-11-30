@@ -12,7 +12,7 @@ import enum
 import os
 import platform
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -145,6 +145,39 @@ def _check_sandbox(settings: Settings) -> CheckResult:
             "accept an unsandboxed browser",
         )
     return CheckResult("browser sandbox", CheckStatus.OK, f"bubblewrap: {binary}")
+
+
+def _check_display(environ: Mapping[str, str]) -> CheckResult:
+    """Warn when the only available display protocol is X11.
+
+    The launcher passes exactly one local display socket into the filesystem
+    sandbox.  Wayland gives better isolation between clients; classic X11 does
+    not, regardless of the browser sandbox.
+    """
+
+    wayland = environ.get("WAYLAND_DISPLAY", "").strip()
+    x11 = environ.get("DISPLAY", "").strip()
+    if wayland:
+        return CheckResult(
+            "display",
+            CheckStatus.OK,
+            f"Wayland ({wayland}); only the compositor socket is passed",
+        )
+    if x11:
+        return CheckResult(
+            "display",
+            CheckStatus.WARN,
+            f"X11 ({x11}) detected; other X clients can inspect windows, "
+            "clipboard and input",
+            "use a Wayland session for stronger client isolation, or a dedicated "
+            "X server if Wayland is unavailable",
+        )
+    return CheckResult(
+        "display",
+        CheckStatus.WARN,
+        "no DISPLAY or WAYLAND_DISPLAY detected",
+        "start the GUI from a desktop session; the browser needs a local display socket",
+    )
 
 
 def _kernel_version(release: str) -> tuple[int, ...]:
@@ -437,18 +470,20 @@ def run_checks(
     *,
     euid: int | None = None,
     kernel_release: str | None = None,
+    environment: Mapping[str, str] | None = None,
     extra_checks: Iterable[CheckResult] = (),
 ) -> DoctorReport:
     """Collect every check into one report.
 
-    ``euid`` and ``kernel_release`` are injectable so the doctor can be unit
-    tested on any machine.
+    ``euid``, ``kernel_release`` and ``environment`` are injectable so the
+    doctor can be unit tested on any machine.
     """
 
     checks: list[CheckResult] = []
     checks.append(_check_privileges(os.geteuid() if euid is None else euid))
     checks.extend(_check_programs())
     checks.append(_check_sandbox(settings))
+    checks.append(_check_display(os.environ if environment is None else environment))
     checks.extend(
         _check_kernel(platform.release() if kernel_release is None else kernel_release)
     )

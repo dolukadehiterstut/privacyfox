@@ -46,9 +46,11 @@ and a set of pure functions that generate security-critical configuration.
 
 The order is security-relevant. Each step assumes the previous one succeeded.
 
-1. **Resolve the profile on the host.** Every hostname in the profile is
-   resolved before any lockdown. The answers are frozen into the profile
-   object.
+1. **Resolve the profile on the host.** Pinned IPs are used directly. Any
+   hostname without pins is resolved before lockdown, but answers are accepted
+   only if they are already in the profile-wide allowlist of pinned IPv4
+   addresses. The answers are frozen into the profile object; stale or
+   unpinned results fail closed.
 2. **Measure the real address.** The helper contacts an IP-echo endpoint
    directly, ignoring proxy environment variables. If this fails and
    verification is required, the session does not start.
@@ -73,7 +75,11 @@ The order is security-relevant. Each step assumes the previous one succeeded.
    to drop privileges and capabilities and start the bubblewrap wrapper.
    Missing `bwrap` or a failed setup is a hard error unless
    `PRIVACYFOX_SANDBOX=none` is explicit.
-9. **Verify.** The helper asks the verifier extension for the exit address and
+9. **Apply the persona.** `core/profile.py` selects one persona object and uses
+   it for both `user.js` and the launch environment (`TZ`, `LANG`, `LC_ALL`,
+   `LANGUAGE`). The preference set covers UA, locale, Accept-Language, maximum
+   inner window size and font allowlist; the host OS is not changed.
+10. **Verify.** The helper asks the verifier extension for the exit address and
    waits for a fresh answer. Success moves the state to `PROTECTED`; failure
    tears everything down.
 

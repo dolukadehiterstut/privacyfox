@@ -34,6 +34,7 @@ from privacyfox.constants import (
     FIXED_TIMEZONE,
     TERM_GRACE_SECONDS,
 )
+from privacyfox.core.profile import FingerprintPersona
 from privacyfox.errors import DependencyError, ProfileError
 from privacyfox.models import NetworkLayout, SessionPaths
 
@@ -81,13 +82,19 @@ def build_environment(
     host_home: Path | None = None,
     username: str = "privacyfox",
     sandbox: SandboxMode = "bwrap",
+    persona: FingerprintPersona | None = None,
 ) -> dict[str, str]:
     """Return a deliberately small environment for Firefox.
 
     Display access is the only host capability that survives.  Audio, DBus,
     the SSH agent, the user's real home and every XDG directory are removed.
+    The persona supplies the timezone and locale environment; the same persona
+    object must also be used for ``user.js``.
     """
 
+    environment_locale = persona.environment_locale if persona else FIXED_LOCALE
+    environment_languages = persona.environment_languages if persona else FIXED_LANGUAGE
+    timezone = persona.timezone if persona else FIXED_TIMEZONE
     env: dict[str, str] = {
         "HOME": str(paths.home),
         "XDG_CACHE_HOME": str(paths.cache),
@@ -99,10 +106,10 @@ def build_environment(
         "SHELL": "/bin/sh",
         "USER": username,
         "LOGNAME": username,
-        "LANG": FIXED_LOCALE,
-        "LC_ALL": FIXED_LOCALE,
-        "LANGUAGE": FIXED_LANGUAGE,
-        "TZ": FIXED_TIMEZONE,
+        "LANG": environment_locale,
+        "LC_ALL": environment_locale,
+        "LANGUAGE": environment_languages,
+        "TZ": timezone,
         "MOZ_CRASHREPORTER": "0",
         "MOZ_CRASHREPORTER_DISABLE": "1",
         "MOZ_CRASHREPORTER_URL": "",
@@ -175,6 +182,7 @@ def build_spec(
     host_home: Path | None = None,
     parent_pid: int | None = None,
     sandbox: SandboxMode = "bwrap",
+    persona: FingerprintPersona | None = None,
 ) -> LaunchSpec:
     if not firefox.is_file() or not os.access(firefox, os.X_OK):
         raise ProfileError(f"Firefox executable is not usable: {firefox}")
@@ -184,7 +192,7 @@ def build_spec(
             "the enterprise policy directory is created"
         )
     environment = build_environment(
-        host_environment, paths, host_home=host_home, sandbox=sandbox
+        host_environment, paths, host_home=host_home, sandbox=sandbox, persona=persona
     )
     command = build_argv(firefox, paths.profile)
     if sandbox == "bwrap":

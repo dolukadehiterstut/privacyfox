@@ -10,6 +10,7 @@ from privacyfox.config import (
     ProfileCatalog,
     default_ports,
     load_profile,
+    pinned_ip_allowlist,
     resolve_profile,
 )
 from privacyfox.errors import ConfigError, ProfileNotFoundError
@@ -98,13 +99,51 @@ def test_ip_literal_endpoint_needs_no_ips(tmp_path: Path) -> None:
     assert profile.endpoints[0].ips == ("203.0.113.11",)
 
 
-def test_resolve_profile_uses_host_resolver(tmp_path: Path) -> None:
+def test_resolve_profile_validates_resolver_answers_against_allowlist(
+    tmp_path: Path,
+) -> None:
     profile = make_profile(
         tmp_path,
-        endpoints=(Endpoint("proxy.example.invalid", (), (443,)),),
+        endpoints=(
+            Endpoint("proxy.example.invalid", ("203.0.113.10",), (443,)),
+            Endpoint("cdn.example.invalid", (), (443,)),
+        ),
     )
-    resolved = resolve_profile(profile, lambda host: ["198.51.100.7", "198.51.100.7"])
-    assert resolved.endpoints[0].ips == ("198.51.100.7",)
+    assert pinned_ip_allowlist(profile) == frozenset({"203.0.113.10"})
+    resolved = resolve_profile(
+        profile, lambda _host: ["203.0.113.10", "203.0.113.10"]
+    )
+    assert resolved.endpoints[0].ips == ("203.0.113.10",)
+    assert resolved.endpoints[1].ips == ("203.0.113.10",)
+
+
+def test_resolve_profile_rejects_unpinned_resolver_answer(tmp_path: Path) -> None:
+    profile = make_profile(
+        tmp_path,
+        endpoints=(
+            Endpoint("proxy.example.invalid", ("203.0.113.10",), (443,)),
+            Endpoint("cdn.example.invalid", (), (443,)),
+        ),
+    )
+    with pytest.raises(ConfigError, match="unpinned"):
+        resolve_profile(profile, lambda _host: ["198.51.100.7"])
+
+
+def test_resolve_profile_fails_without_a_pinned_allowlist(tmp_path: Path) -> None:
+    profile = make_profile(
+        tmp_path,
+        endpoints=(Endpoint("cdn.example.invalid", (), (443,)),),
+    )
+    with pytest.raises(ConfigError, match="no pinned IPv4 endpoints"):
+        resolve_profile(profile, lambda _host: ["203.0.113.10"])
+
+
+def test_pinned_allowlist_includes_ip_literals(tmp_path: Path) -> None:
+    profile = make_profile(
+        tmp_path,
+        endpoints=(Endpoint("203.0.113.11", (), (443,)),),
+    )
+    assert pinned_ip_allowlist(profile) == frozenset({"203.0.113.11"})
 
 
 def test_resolve_profile_keeps_pinned_ips(tmp_path: Path) -> None:
@@ -124,7 +163,10 @@ def test_resolve_profile_keeps_pinned_ips(tmp_path: Path) -> None:
 def test_resolve_profile_fails_closed(tmp_path: Path) -> None:
     profile = make_profile(
         tmp_path,
-        endpoints=(Endpoint("proxy.example.invalid", (), (443,)),),
+        endpoints=(
+            Endpoint("vpn.example.invalid", ("203.0.113.10",), (443,)),
+            Endpoint("proxy.example.invalid", (), (443,)),
+        ),
     )
 
     def resolver(_host: str) -> list[str]:

@@ -399,15 +399,34 @@ def default_ports(profile: ExtensionProfile) -> tuple[int, ...]:
 Resolver = Callable[[str], Iterable[str]]
 
 
+def pinned_ip_allowlist(profile: ExtensionProfile) -> frozenset[str]:
+    """Return the IPv4 addresses that are pinned in the profile YAML.
+
+    Unpinned hostnames cannot expand this set.  The sandbox allowlist is
+    therefore defined by reviewed configuration, not by whatever the host
+    resolver happens to return at start-up.
+    """
+
+    pinned: set[str] = set()
+    for endpoint in profile.endpoints:
+        for ip in endpoint.ips:
+            pinned.add(parse_ipv4(ip))
+        if _is_ipv4_literal(endpoint.host):
+            pinned.add(parse_ipv4(endpoint.host))
+    return frozenset(pinned)
+
+
 def resolve_profile(profile: ExtensionProfile, resolver: Resolver) -> ExtensionProfile:
     """Return a copy of ``profile`` with hostnames resolved on the host.
 
-    Resolution happens before the namespace is locked down.  The resulting
-    addresses are pinned in nftables and in ``/etc/hosts``.  A hostname that
-    cannot be resolved is a hard error: silently continuing would produce a
-    browser that cannot connect and a user who does not know why.
+    Resolution happens before the namespace is locked down.  Existing pinned
+    IPs are used as-is.  For an endpoint without pinned IPs, resolver answers
+    are accepted only when they are already in the profile-wide allowlist of
+    pinned IPs.  This keeps CDN rotation from silently widening the firewall
+    rules.  An unpinned, stale or empty answer is a hard error.
     """
 
+    allowlist = pinned_ip_allowlist(profile)
     resolved: list[Endpoint] = []
     for endpoint in profile.endpoints:
         if endpoint.ips:
@@ -416,6 +435,11 @@ def resolve_profile(profile: ExtensionProfile, resolver: Resolver) -> ExtensionP
         if _is_ipv4_literal(endpoint.host):
             resolved.append(endpoint.with_ips((endpoint.host,)))
             continue
+        if not allowlist:
+            raise ConfigError(
+                f"profile {profile.slug!r} has no pinned IPv4 endpoints; refusing to "
+                f"build an allowlist from DNS for {endpoint.host!r}"
+            )
         try:
             answers = [parse_ipv4(item) for item in resolver(endpoint.host)]
         except Exception as exc:
@@ -426,6 +450,13 @@ def resolve_profile(profile: ExtensionProfile, resolver: Resolver) -> ExtensionP
         if not unique:
             raise ConfigError(
                 f"host-side resolution returned no IPv4 address for {endpoint.host!r}"
+            )
+        unpinned = tuple(ip for ip in unique if ip not in allowlist)
+        if unpinned:
+            raise ConfigError(
+                f"host-side resolution for {endpoint.host!r} returned unpinned "
+                f"address(es) {', '.join(unpinned)}; update the profile allowlist "
+                "deliberately after reviewing CDN rotation"
             )
         resolved.append(endpoint.with_ips(unique))
     return ExtensionProfile(

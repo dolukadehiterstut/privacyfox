@@ -22,6 +22,7 @@ import random
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from privacyfox.constants import (
     INSPECTOR_ADDON_ID,
@@ -39,85 +40,257 @@ from privacyfox.constants import (
 from privacyfox.core.command import CommandRunner
 from privacyfox.core.dns import write_dns_files
 from privacyfox.core.policies import build_policies, write_policies, write_user_js
-from privacyfox.errors import ExtensionError, ProfileError
+from privacyfox.errors import ConfigError, ExtensionError, ProfileError
 from privacyfox.extensions.loader import copy_verified_xpi
 from privacyfox.models import ExtensionProfile, SessionPaths
 
 _LOG = logging.getLogger(__name__)
 
 
-FINGERPRINT_PERSONAS: dict[str, dict[str, str]] = {
-    "firefox-linux": {
-        "label": "Firefox / Linux",
-        "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0",
-        "platform": "Linux x86_64",
-        "oscpu": "Linux x86_64",
-        "appversion": "5.0 (X11)",
-    },
-    "firefox-windows": {
-        "label": "Firefox / Windows",
-        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
-        "platform": "Win32",
-        "oscpu": "Windows NT 10.0; Win64; x64",
-        "appversion": "5.0 (Windows)",
-    },
-    "firefox-macos": {
-        "label": "Firefox / macOS",
-        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0",
-        "platform": "MacIntel",
-        "oscpu": "Intel Mac OS X 10.15",
-        "appversion": "5.0 (Macintosh)",
-    },
-    "chrome-windows": {
-        "label": "Chrome / Windows",
-        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "platform": "Win32",
-        "oscpu": "Windows NT 10.0; Win64; x64",
-        "appversion": "5.0 (Windows)",
-    },
-    "chrome-macos": {
-        "label": "Chrome / macOS",
-        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "platform": "MacIntel",
-        "oscpu": "Intel Mac OS X 10.15",
-        "appversion": "5.0 (Macintosh)",
-    },
-    "chrome-linux": {
-        "label": "Chrome / Linux",
-        "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "platform": "Linux x86_64",
-        "oscpu": "Linux x86_64",
-        "appversion": "5.0 (X11)",
-    },
-    "edge-windows": {
-        "label": "Edge / Windows",
-        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
-        "platform": "Win32",
-        "oscpu": "Windows NT 10.0; Win64; x64",
-        "appversion": "5.0 (Windows)",
-    },
-    "safari-macos": {
-        "label": "Safari / macOS",
-        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-        "platform": "MacIntel",
-        "oscpu": "Intel Mac OS X 10.15",
-        "appversion": "5.0 (Macintosh)",
-    },
-    "zen-linux": {
-        "label": "Zen / Linux",
-        "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
-        "platform": "Linux x86_64",
-        "oscpu": "Linux x86_64",
-        "appversion": "5.0 (X11)",
-    },
-    "zen-windows": {
-        "label": "Zen / Windows",
-        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
-        "platform": "Win32",
-        "oscpu": "Windows NT 10.0; Win64; x64",
-        "appversion": "5.0 (Windows)",
-    },
+@dataclass(frozen=True, slots=True)
+class FingerprintPersona:
+    """One internally consistent set of browser-visible identity signals.
+
+    These values are preferences and environment variables, not a new host
+    identity.  See ``README.md`` for the limitations.
+    """
+
+    key: str
+    label: str
+    ua: str
+    platform: str
+    oscpu: str
+    appversion: str
+    timezone: str
+    locale: str
+    languages: str
+    environment_locale: str
+    environment_languages: str
+    screen_width: int
+    screen_height: int
+    fonts: str
+
+
+FINGERPRINT_PERSONAS: dict[str, FingerprintPersona] = {
+    "firefox-linux": FingerprintPersona(
+        key="firefox-linux",
+        label="Firefox / Linux",
+        ua="Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0",
+        platform="Linux x86_64",
+        oscpu="Linux x86_64",
+        appversion="5.0 (X11)",
+        timezone="UTC",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="DejaVu Sans,DejaVu Serif,DejaVu Sans Mono,Liberation Sans,"
+        "Liberation Serif,Liberation Mono,Noto Sans,Noto Serif,Noto Sans Mono",
+    ),
+    "firefox-windows": FingerprintPersona(
+        key="firefox-windows",
+        label="Firefox / Windows",
+        ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
+        platform="Win32",
+        oscpu="Windows NT 10.0; Win64; x64",
+        appversion="5.0 (Windows)",
+        timezone="America/New_York",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="Arial,Times New Roman,Courier New,Segoe UI,Calibri,Cambria,Consolas",
+    ),
+    "firefox-macos": FingerprintPersona(
+        key="firefox-macos",
+        label="Firefox / macOS",
+        ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0",
+        platform="MacIntel",
+        oscpu="Intel Mac OS X 10.15",
+        appversion="5.0 (Macintosh)",
+        timezone="America/Los_Angeles",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1440,
+        screen_height=900,
+        fonts="Helvetica,Times,Courier,Menlo,Arial",
+    ),
+    "chrome-windows": FingerprintPersona(
+        key="chrome-windows",
+        label="Chrome / Windows",
+        ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        platform="Win32",
+        oscpu="Windows NT 10.0; Win64; x64",
+        appversion="5.0 (Windows)",
+        timezone="America/New_York",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="Arial,Times New Roman,Courier New,Segoe UI,Calibri,Cambria,Consolas",
+    ),
+    "chrome-macos": FingerprintPersona(
+        key="chrome-macos",
+        label="Chrome / macOS",
+        ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        platform="MacIntel",
+        oscpu="Intel Mac OS X 10.15",
+        appversion="5.0 (Macintosh)",
+        timezone="America/Los_Angeles",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1440,
+        screen_height=900,
+        fonts="Helvetica,Times,Courier,Menlo,Arial",
+    ),
+    "chrome-linux": FingerprintPersona(
+        key="chrome-linux",
+        label="Chrome / Linux",
+        ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        platform="Linux x86_64",
+        oscpu="Linux x86_64",
+        appversion="5.0 (X11)",
+        timezone="UTC",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="DejaVu Sans,DejaVu Serif,DejaVu Sans Mono,Liberation Sans,"
+        "Liberation Serif,Liberation Mono,Noto Sans,Noto Serif,Noto Sans Mono",
+    ),
+    "edge-windows": FingerprintPersona(
+        key="edge-windows",
+        label="Edge / Windows",
+        ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        platform="Win32",
+        oscpu="Windows NT 10.0; Win64; x64",
+        appversion="5.0 (Windows)",
+        timezone="America/New_York",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="Arial,Times New Roman,Courier New,Segoe UI,Calibri,Cambria,Consolas",
+    ),
+    "safari-macos": FingerprintPersona(
+        key="safari-macos",
+        label="Safari / macOS",
+        ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        platform="MacIntel",
+        oscpu="Intel Mac OS X 10.15",
+        appversion="5.0 (Macintosh)",
+        timezone="America/Los_Angeles",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1440,
+        screen_height=900,
+        fonts="Helvetica,Times,Courier,Menlo,Arial",
+    ),
+    "zen-linux": FingerprintPersona(
+        key="zen-linux",
+        label="Zen / Linux",
+        ua="Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
+        platform="Linux x86_64",
+        oscpu="Linux x86_64",
+        appversion="5.0 (X11)",
+        timezone="UTC",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="DejaVu Sans,DejaVu Serif,DejaVu Sans Mono,Liberation Sans,"
+        "Liberation Serif,Liberation Mono,Noto Sans,Noto Serif,Noto Sans Mono",
+    ),
+    "zen-windows": FingerprintPersona(
+        key="zen-windows",
+        label="Zen / Windows",
+        ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0 Zen/1.0",
+        platform="Win32",
+        oscpu="Windows NT 10.0; Win64; x64",
+        appversion="5.0 (Windows)",
+        timezone="America/New_York",
+        locale="en-US",
+        languages="en-US, en",
+        environment_locale="en_US.UTF-8",
+        environment_languages="en_US:en",
+        screen_width=1920,
+        screen_height=1080,
+        fonts="Arial,Times New Roman,Courier New,Segoe UI,Calibri,Cambria,Consolas",
+    ),
 }
+
+#: ``Random (Firefox)`` selects from real Firefox engines only.  Non-Firefox
+#: personas are available explicitly because their engine mismatch is visible.
+_RANDOM_PERSONA_KEYS: tuple[str, ...] = (
+    "firefox-linux",
+    "firefox-windows",
+    "firefox-macos",
+)
+
+
+def select_persona(key: str, *, rng: random.Random | None = None) -> FingerprintPersona:
+    """Return one persona.  ``random`` picks a Firefox persona deterministically
+    from the supplied RNG so the caller can reuse the same object everywhere.
+    """
+
+    normalized = (key or "random").strip().lower()
+    if normalized == "random":
+        if rng is None:
+            normalized = random.choice(_RANDOM_PERSONA_KEYS)
+        else:
+            normalized = rng.choice(_RANDOM_PERSONA_KEYS)
+    try:
+        return FINGERPRINT_PERSONAS[normalized]
+    except KeyError as exc:
+        valid = ", ".join(FINGERPRINT_PERSONAS)
+        raise ConfigError(
+            f"unknown fingerprint persona {key!r}; choose one of: random, {valid}"
+        ) from exc
+
+
+def persona_preferences(persona: FingerprintPersona) -> dict[str, Any]:
+    """Return the ``user.js`` overrides that make a persona internally coherent."""
+
+    return {
+        "privacy.resistFingerprinting": False,
+        "privacy.resistFingerprinting.letterboxing": False,
+        "privacy.fingerprintingProtection": True,
+        "privacy.fingerprintingProtection.pbmode": True,
+        "webgl.disabled": True,
+        "dom.webaudio.enabled": False,
+        "network.http.referer.XOriginPolicy": 2,
+        "network.http.referer.XOriginTrimmingPolicy": 2,
+        "device.sensors.enabled": False,
+        "general.useragent.override": persona.ua,
+        "general.platform.override": persona.platform,
+        "general.oscpu.override": persona.oscpu,
+        "general.appversion.override": persona.appversion,
+        "general.useragent.locale": persona.locale,
+        "intl.accept_languages": persona.languages,
+        "privacy.window.maxInnerWidth": persona.screen_width,
+        "privacy.window.maxInnerHeight": persona.screen_height,
+        "font.system.whitelist": persona.fonts,
+    }
+
+
 _PROTECTED_FILES = ("user.js", "policies.json")
 
 
@@ -136,6 +309,7 @@ class SessionProfile:
     require_signature: bool = True
     native_host_path: Path = SYSTEM_VERIFIER_HOST
     fingerprint_persona: str = "random"
+    persona: FingerprintPersona | None = None
     mounts_path: Path = Path("/proc/self/mountinfo")
     _mounted: bool = field(default=False, init=False)
 
@@ -377,32 +551,15 @@ class SessionProfile:
             fh.write(extra)
 
     def _randomize_fingerprint(self) -> None:
-        """Apply fingerprint persona with coherent overrides."""
-        user_js = self.paths.profile / "user.js"
-        persona_key = (self.fingerprint_persona or "random").strip().lower()
-        if persona_key == "random":
-            persona_key = random.choice(["firefox-linux", "firefox-windows", "firefox-macos"])
-        persona = FINGERPRINT_PERSONAS.get(persona_key) or FINGERPRINT_PERSONAS["firefox-linux"]
-        label = persona.get("label", persona_key)
+        """Apply one persona to both ``user.js`` and the browser environment."""
 
-        # RFP ignores UA override; disable RFP so persona UA/platform apply.
-        # Keep FPP and hardening to reduce fingerprint surface.
-        lines = [
-            f"\n// privacyFox fingerprint persona: {label}\n",
-            'user_pref("privacy.resistFingerprinting", false);\n',
-            'user_pref("privacy.resistFingerprinting.letterboxing", false);\n',
-            'user_pref("privacy.fingerprintingProtection", true);\n',
-            'user_pref("privacy.fingerprintingProtection.pbmode", true);\n',
-            'user_pref("webgl.disabled", true);\n',
-            'user_pref("dom.webaudio.enabled", false);\n',
-            'user_pref("network.http.referer.XOriginPolicy", 2);\n',
-            'user_pref("network.http.referer.XOriginTrimmingPolicy", 2);\n',
-            'user_pref("device.sensors.enabled", false);\n',
-            f'user_pref("general.useragent.override", "{persona["ua"]}");\n',
-            f'user_pref("general.platform.override", "{persona["platform"]}");\n',
-            f'user_pref("general.oscpu.override", "{persona["oscpu"]}");\n',
-            f'user_pref("general.appversion.override", "{persona["appversion"]}");\n',
-        ]
+        persona = self.persona or select_persona(self.fingerprint_persona)
+        preferences = persona_preferences(persona)
+        user_js = self.paths.profile / "user.js"
+        lines = [f"\n// privacyFox fingerprint persona: {persona.label}\n"]
+        for key in sorted(preferences):
+            value = json.dumps(preferences[key])
+            lines.append(f"user_pref({json.dumps(key)}, {value});\n")
         with user_js.open("a", encoding="utf-8") as fh:
             fh.writelines(lines)
 
@@ -411,13 +568,16 @@ class SessionProfile:
             try:
                 html = homepage.read_text(encoding="utf-8")
                 note = (
-                    f"Fingerprint persona: {label}. Spoofed coherent UA/platform is active. "
-                    "Use New fingerprint in helper to restart with a fresh session identity."
+                    f"Fingerprint persona: {persona.label}. Coherent UA, locale, language, "
+                    "timezone, window size and font preferences are applied as best-effort "
+                    "overrides. Use New fingerprint to restart with a fresh identity."
                 )
                 for old in [
                     "Fingerprint defense active (RFP + letterboxing + FPP). Websites see a common spoofed profile, not your real fingerprint. Use \"New fingerprint\" in the privacyFox helper to restart with a fresh session identity.",
                     "Spoofed consistent fingerprint active (RFP + letterboxing). Websites see a common fake profile, not your real fingerprint.",
                     "Coherent spoofed fingerprint active (per session). Use 'New fingerprint' in helper to restart with a new identity.",
+                    f"Fingerprint persona: {persona.label}. Spoofed coherent UA/platform is active. "
+                    "Use New fingerprint in helper to restart with a fresh session identity.",
                 ]:
                     html = html.replace(old, note)
                 if 'id="fp-reset"' not in html:

@@ -13,6 +13,7 @@ from privacyfox.core.doctor import (
     CheckResult,
     CheckStatus,
     DoctorReport,
+    _check_display,
     _check_firefox,
     _check_kernel,
     _check_privileges,
@@ -134,6 +135,25 @@ def test_sandbox_is_ok_with_bwrap(
     monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/usr/bin/bwrap")
     result = _check_sandbox(settings_for(tmp_path))
     assert result.status is CheckStatus.OK
+
+
+def test_wayland_display_is_ok() -> None:
+    result = _check_display({"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"})
+    assert result.status is CheckStatus.OK
+    assert "Wayland" in result.detail
+
+
+def test_x11_display_is_a_warning() -> None:
+    result = _check_display({"DISPLAY": ":0"})
+    assert result.status is CheckStatus.WARN
+    assert "X11" in result.detail
+    assert "Wayland" in result.remedy
+
+
+def test_missing_display_is_a_warning() -> None:
+    result = _check_display({})
+    assert result.status is CheckStatus.WARN
+    assert "no DISPLAY" in result.detail
 
 
 def test_missing_firefox_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

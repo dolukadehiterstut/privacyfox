@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+import random
 from pathlib import Path
 
 import pytest
 
 from helpers import FakeRunner, fail, make_profile, make_xpi
-from privacyfox.core.profile import SessionProfile
-from privacyfox.errors import ExtensionError, ProfileError
+from privacyfox.core.profile import (
+    FINGERPRINT_PERSONAS,
+    SessionProfile,
+    persona_preferences,
+    select_persona,
+)
+from privacyfox.errors import ConfigError, ExtensionError, ProfileError
 from privacyfox.models import SessionPaths
 
 
@@ -154,3 +160,69 @@ def test_mount_failure_raises(tmp_path: Path) -> None:
     )
     with pytest.raises(ProfileError, match=r"cannot mount session tmpfs|noswap"):
         session.prepare(mount=True)
+
+
+def test_persona_has_coherent_signals() -> None:
+    windows = select_persona("firefox-windows")
+    macos = select_persona("firefox-macos")
+    assert windows.key == "firefox-windows"
+    assert "Windows NT 10.0" in windows.ua
+    assert windows.platform == "Win32"
+    assert windows.timezone == "America/New_York"
+    assert windows.locale == "en-US"
+    assert "en-US" in windows.languages
+    assert windows.screen_width == 1920
+    assert windows.screen_height == 1080
+    assert "Arial" in windows.fonts
+    assert macos.timezone == "America/Los_Angeles"
+    assert macos.screen_height == 900
+    assert "Menlo" in macos.fonts
+
+
+def test_random_persona_stays_on_firefox_engines() -> None:
+    first = select_persona("random", rng=random.Random(7))
+    second = select_persona("random", rng=random.Random(7))
+    assert first == second
+    assert first.key in {"firefox-linux", "firefox-windows", "firefox-macos"}
+    assert len(FINGERPRINT_PERSONAS) == 10
+
+
+def test_unknown_persona_fails_closed() -> None:
+    with pytest.raises(ConfigError, match="unknown fingerprint persona"):
+        select_persona("not-a-persona")
+
+
+def test_persona_preferences_do_not_weaken_webrtc() -> None:
+    persona = select_persona("firefox-linux")
+    preferences = persona_preferences(persona)
+    assert preferences["general.useragent.override"] == persona.ua
+    assert preferences["general.useragent.locale"] == persona.locale
+    assert preferences["intl.accept_languages"] == persona.languages
+    assert preferences["privacy.window.maxInnerWidth"] == persona.screen_width
+    assert preferences["privacy.window.maxInnerHeight"] == persona.screen_height
+    assert preferences["font.system.whitelist"] == persona.fonts
+    assert not any(key.startswith("media.peerconnection") for key in preferences)
+    assert not any(key.startswith("media.navigator") for key in preferences)
+
+
+def test_prepare_writes_coherent_persona(tmp_path: Path) -> None:
+    profile = make_profile(tmp_path)
+    paths = _paths(tmp_path / "session")
+    persona = select_persona("firefox-macos")
+    session = SessionProfile(
+        paths=paths,
+        profile=profile,
+        runner=FakeRunner(),
+        uid=os.getuid(),
+        gid=os.getgid(),
+        require_verifier=False,
+        persona=persona,
+    )
+    session.prepare(mount=False)
+    user_js = (paths.profile / "user.js").read_text(encoding="utf-8")
+    assert f'user_pref("general.useragent.override", {json.dumps(persona.ua)});' in user_js
+    assert f'user_pref("intl.accept_languages", {json.dumps(persona.languages)});' in user_js
+    assert f'user_pref("privacy.window.maxInnerHeight", {persona.screen_height});' in user_js
+    assert f'user_pref("font.system.whitelist", {json.dumps(persona.fonts)});' in user_js
+    assert 'user_pref("media.peerconnection.enabled", false);' in user_js
+    session.cleanup()

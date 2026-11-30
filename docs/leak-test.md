@@ -111,7 +111,20 @@ Also confirm that the namespace itself has no resolver:
 
 ```sh
 sudo ip netns exec pf-<id> cat /etc/resolv.conf
+# expected: only comments, no `nameserver`
 ```
+
+If the profile has a hostname without pinned IPs, compare the host-side
+resolution with the YAML endpoint list:
+
+```sh
+getent hosts <endpoint-host>
+grep -A4 '<endpoint-host>' /etc/privacyfox/extensions/*.yaml
+```
+
+Every returned IPv4 address must already be pinned in the profile. A new CDN
+address must cause a fail-closed start; review it and re-pin deliberately
+before continuing.
 
 ## 5. IPv6 leak test
 
@@ -128,17 +141,35 @@ reported for the tunnel.
 
 ## 6. WebRTC leak test
 
-Open a WebRTC leak test page. Expected: no local or public address is exposed;
-WebRTC is disabled in `user.js` and locked by policy.
+Open a WebRTC leak test page, then open a page that calls
+`RTCPeerConnection` and `navigator.mediaDevices` from JavaScript. Expected: no
+local or public address is exposed, no interface candidate is gathered, and no
+camera/microphone device is listed.
 
-Confirm the preference:
+WebRTC is disabled explicitly and policy-locked. The locked set includes
+`media.peerconnection.enabled=false`,
+`media.peerconnection.ice.no_host=true`,
+`media.peerconnection.ice.default_address_only=true`,
+`media.peerconnection.ice.relay_only=true`,
+`media.peerconnection.ice.proxy_only=true`,
+`media.peerconnection.ice.obfuscate_host_addresses=true`,
+`media.peerconnection.turn.disable=true`,
+`media.peerconnection.use_document_iceservers=false`,
+`media.navigator.enabled=false` and
+`media.navigator.mozgetusermedia.enabled=false`.
+
+Inspect the generated `user.js` while the session is running (the path from
+`ls /run/privacyfox/<id>`):
 
 ```sh
-grep peerconnection ~/.mozilla/... 2>/dev/null   # should not exist; profile is ephemeral
+grep -E 'media\.(peerconnection|navigator)' /run/privacyfox/<id>/profile/user.js
+# expected: every listed pref present with the hardened value above
 ```
 
-The real check is the browser page. If a local address appears, the extension
-or a site has re-enabled WebRTC; treat it as a failure.
+Open `about:policies` and confirm those preferences are locked. Do not rely on
+RFP here: persona mode disables RFP. The real check is the browser page. If a
+local address appears, a site or extension has weakened the configuration;
+treat it as a failure and stop the session.
 
 ## 7. Browser state test
 
@@ -210,9 +241,12 @@ Inside the browser, open `about:policies`. Expected: no errors, telemetry and
 updates disabled, extension installation blocked except for the pinned
 extensions, DoH disabled.
 
-Open `about:config` and confirm that `privacy.resistFingerprinting`,
-`privacy.resistFingerprinting.letterboxing`, `media.peerconnection.enabled`,
-`browser.cache.disk.enable` and `places.history.enabled` are locked.
+Open `about:config` and confirm that `media.peerconnection.enabled`,
+`media.navigator.enabled`, `browser.cache.disk.enable` and
+`places.history.enabled` are locked. `privacy.resistFingerprinting` and
+`privacy.resistFingerprinting.letterboxing` are `false` when a fingerprint
+persona is selected; that is expected because the persona overrides UA and
+platform. The rest of the hardening set remains active.
 
 ## 11. Record the result
 

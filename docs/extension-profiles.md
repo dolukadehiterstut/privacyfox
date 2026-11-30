@@ -89,12 +89,15 @@ Each endpoint:
 | Key | Meaning |
 | --- | --- |
 | `host` | Hostname or IPv4 literal |
-| `ips` | Optional pinned IPv4 addresses; resolved at start if empty |
+| `ips` | Pinned IPv4 addresses; strongly recommended |
 | `ports` | Optional ports; defaults to `80, 443, 8080, 8443` |
 
 Pinning `ips` makes startup deterministic and independent of the host
-resolver. Leaving `ips` empty is supported but means the helper must resolve
-the name before lockdown; if resolution fails, the session does not start.
+resolver. If some endpoint leaves `ips` empty, the host resolver may run before
+lockdown, but every returned IPv4 address must already be pinned on another
+endpoint in the same profile. A profile with no pinned IPv4 addresses cannot
+bootstrap an allowlist from DNS and fails closed. CDN rotations therefore need
+a reviewed profile update instead of being accepted automatically.
 
 `/etc/hosts` inside the sandbox maps each hostname to the first pinned
 address. A hostname with several addresses is allowed in nftables but only the
