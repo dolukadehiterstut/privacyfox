@@ -7,9 +7,10 @@ backed by a mechanism in the code, it does not belong here.
 ## 1. Summary
 
 privacyFox is a **launcher**. It places Firefox in a network namespace with a
-default-deny egress policy, supplies an ephemeral tmpfs profile with hardened
-preferences, installs a pinned VPN extension, and verifies that the browser's
-exit address differs from the host's real address.
+default-deny egress policy and a bubblewrap filesystem sandbox, supplies an
+ephemeral tmpfs profile with hardened preferences, installs a pinned VPN
+extension, and verifies that the browser's exit address differs from the host's
+real address.
 
 It is **not** a system VPN, a sandbox against local root, or a defence against
 a malicious VPN provider.
@@ -59,7 +60,11 @@ untrusted network
 
 - The **host kernel and root** are trusted.
 - The **helper** is the only privileged component. It never runs Firefox as
-  root; it drops to the desktop user with `setpriv --no-new-privs`.
+  root; it drops to the desktop user with `setpriv --no-new-privs` and then
+  execs `bwrap`.
+- The **bubblewrap layer** hides the real home and writable host runtime
+  directories. System paths are read-only, `/tmp` is private, and only one
+  local display socket (plus Xauthority if needed) is passed through.
 - The **VPN extension** is trusted to implement its own tunnel, but its bytes
   are pinned by SHA-256 and its add-on id is checked. Updates are disabled.
 - The **verifier extension** is trusted only to report an address. The helper
@@ -186,9 +191,36 @@ proof of tunnelling.
   names match privacyFox prefixes.
 - The saved `ip_forward` value is restored on the next start.
 
+### 5.9 Firefox reads or modifies the real home directory
+
+**Threat:** a compromised renderer, malicious page or extension reads SSH
+keys, browser profiles or credentials from the desktop user's home, or writes
+persistent state there.
+
+**Mitigation:**
+- By default the launch spec wraps Firefox in `bwrap` with a new user and PID
+  namespace, `--die-with-parent`, `--new-session`, all host capabilities
+  dropped and `no_new_privs` set by `setpriv`.
+- `/home`, `/root`, `/var`, `/srv`, `/mnt`, `/media` and `/run/user` are masked
+  with tmpfs; `/usr`, `/etc`, `/opt`, `/sys` and `/run` are read-only.
+- Only the session tmpfs at `/run/privacyfox/<session-id>` is writable. The
+  profile remains an ephemeral `noswap` tmpfs inside it.
+- Only one local X11 or Wayland socket is bind-mounted. No DBus session bus or
+  SSH agent socket is passed. Xauthority, when needed, is bind-mounted at a
+  sandbox path rather than exposing the home file.
+- Missing `bwrap` or a failed sandbox start is a hard error. Disabling the
+  sandbox requires the explicit `PRIVACYFOX_SANDBOX=none` setting, which is
+  warned about in the doctor and GUI.
+
+**Residual risk:** this is not a complete host-compromise boundary. Kernel
+exploits, an exposed display socket, or a malicious extension with local access
+can still cause harm. `PRIVACYFOX_SANDBOX=none` removes this mitigation
+entirely.
+
 ## 6. Out of scope
 
-- Protecting the host from Firefox exploits.
+- Full protection of the host from Firefox exploits; the bubblewrap layer only
+  narrows filesystem access.
 - Hiding the fact that the user contacted a VPN endpoint.
 - Preventing a VPN provider from logging or correlating traffic.
 - Protecting against a compromised kernel, firmware or hypervisor.
@@ -211,3 +243,4 @@ tests where possible and reviewed by hand where not.
 8. Teardown installs the panic table before removing any normal table.
 9. No component writes logs to disk by default.
 10. Firefox never runs as root.
+11. Firefox runs under `bwrap` unless `PRIVACYFOX_SANDBOX=none` is explicit.

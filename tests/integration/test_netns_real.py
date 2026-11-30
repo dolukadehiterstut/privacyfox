@@ -18,7 +18,7 @@ from privacyfox.core.netns import NetworkManager, detect_uplink, list_namespaces
 from privacyfox.models import NetworkLayout
 from privacyfox.util import new_session_id
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.privileged]
 
 _INTEGRATION = os.environ.get("PRIVACYFOX_INTEGRATION") == "1"
 _ROOT = os.geteuid() == 0

@@ -126,6 +126,27 @@ def _check_programs() -> list[CheckResult]:
     return results
 
 
+def _check_sandbox(settings: Settings) -> CheckResult:
+    if settings.sandbox == "none":
+        return CheckResult(
+            "browser sandbox",
+            CheckStatus.WARN,
+            "bubblewrap filesystem sandbox is disabled",
+            "remove PRIVACYFOX_SANDBOX=none for real use; the real home directory "
+            "is then hidden from Firefox",
+        )
+    binary = shutil.which("bwrap")
+    if binary is None:
+        return CheckResult(
+            "browser sandbox",
+            CheckStatus.FAIL,
+            "bwrap was not found",
+            "install bubblewrap, or set PRIVACYFOX_SANDBOX=none explicitly if you "
+            "accept an unsandboxed browser",
+        )
+    return CheckResult("browser sandbox", CheckStatus.OK, f"bubblewrap: {binary}")
+
+
 def _kernel_version(release: str) -> tuple[int, ...]:
     parts: list[int] = []
     for token in release.split("-")[0].split("."):
@@ -427,6 +448,7 @@ def run_checks(
     checks: list[CheckResult] = []
     checks.append(_check_privileges(os.geteuid() if euid is None else euid))
     checks.extend(_check_programs())
+    checks.append(_check_sandbox(settings))
     checks.extend(
         _check_kernel(platform.release() if kernel_release is None else kernel_release)
     )

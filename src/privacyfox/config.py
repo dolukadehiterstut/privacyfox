@@ -40,7 +40,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -67,6 +67,9 @@ _LOG = logging.getLogger(__name__)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PREFERENCE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+$")
 
+SandboxMode = Literal["bwrap", "none"]
+_SANDBOX_MODES = ("bwrap", "none")
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -83,6 +86,7 @@ class Settings:
     verifier_xpi: Path
     native_host_path: Path
     require_verification: bool = True
+    sandbox: SandboxMode = "bwrap"
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -99,6 +103,13 @@ class Settings:
         firefox_path = Path(firefox).expanduser() if firefox else find_firefox()
 
         require = env.get("PRIVACYFOX_REQUIRE_VERIFICATION", "1").strip().lower()
+        sandbox_raw = env.get("PRIVACYFOX_SANDBOX", "bwrap").strip().lower()
+        if sandbox_raw not in _SANDBOX_MODES:
+            raise ConfigError(
+                "PRIVACYFOX_SANDBOX must be 'bwrap' or 'none', not "
+                f"{sandbox_raw!r}"
+            )
+        sandbox: SandboxMode = "bwrap" if sandbox_raw == "bwrap" else "none"
         return cls(
             profile_dirs=tuple(profile_dirs),
             helper_path=Path(env.get("PRIVACYFOX_HELPER", str(SYSTEM_HELPER_PATH))).expanduser(),
@@ -111,6 +122,7 @@ class Settings:
                 env.get("PRIVACYFOX_NATIVE_HOST", str(SYSTEM_VERIFIER_HOST))
             ).expanduser(),
             require_verification=require not in {"0", "false", "no", "off"},
+            sandbox=sandbox,
         )
 
 

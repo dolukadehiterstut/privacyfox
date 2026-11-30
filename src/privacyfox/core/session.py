@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from privacyfox.browsers.firefox import FirefoxLauncher, build_spec, write_spec
-from privacyfox.config import default_ports, resolve_profile
+from privacyfox.config import SandboxMode, default_ports, resolve_profile
 from privacyfox.constants import (
     IP_ECHO_ENDPOINTS,
     SYSTEM_VERIFIER_HOST,
@@ -69,6 +69,7 @@ class SessionRequest:
     require_signature: bool = True
     mount_profile: bool = True
     fingerprint_persona: str = "random"
+    sandbox: SandboxMode = "bwrap"
 
 
 class Session:
@@ -278,6 +279,7 @@ class Session:
             gid=request.gid,
             host_environment=request.host_environment,
             host_home=request.host_home,
+            sandbox=request.sandbox,
         )
         spec_path = paths.runtime / "launch.json"
         write_spec(spec_path, spec)

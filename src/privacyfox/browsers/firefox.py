@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from privacyfox.browsers import bwrap
+from privacyfox.config import SandboxMode
 from privacyfox.constants import (
     ENV_SESSION_DIR,
     FIXED_LANGUAGE,
@@ -32,7 +34,7 @@ from privacyfox.constants import (
     FIXED_TIMEZONE,
     TERM_GRACE_SECONDS,
 )
-from privacyfox.errors import ProfileError
+from privacyfox.errors import DependencyError, ProfileError
 from privacyfox.models import NetworkLayout, SessionPaths
 
 _LOG = logging.getLogger(__name__)
@@ -78,6 +80,7 @@ def build_environment(
     *,
     host_home: Path | None = None,
     username: str = "privacyfox",
+    sandbox: SandboxMode = "bwrap",
 ) -> dict[str, str]:
     """Return a deliberately small environment for Firefox.
 
@@ -135,10 +138,15 @@ def build_environment(
         if candidate.is_file():
             xauthority = str(candidate)
     if xauthority:
-        env["XAUTHORITY"] = xauthority
-    for key in ("DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"):
-        if host.get(key):
-            env[key] = host[key]
+        # In bwrap mode the file is bind-mounted at a sandbox path; the real
+        # home is never mounted.
+        env["XAUTHORITY"] = (
+            bwrap.XAUTHORITY_IN_SANDBOX if sandbox == "bwrap" else xauthority
+        )
+    if sandbox == "none":
+        for key in ("DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"):
+            if host.get(key):
+                env[key] = host[key]
 
     return env
 
@@ -166,6 +174,7 @@ def build_spec(
     host_environment: Mapping[str, str],
     host_home: Path | None = None,
     parent_pid: int | None = None,
+    sandbox: SandboxMode = "bwrap",
 ) -> LaunchSpec:
     if not firefox.is_file() or not os.access(firefox, os.X_OK):
         raise ProfileError(f"Firefox executable is not usable: {firefox}")
@@ -174,7 +183,39 @@ def build_spec(
             f"{_POLICY_TARGET} does not exist; install the privacyfox package so "
             "the enterprise policy directory is created"
         )
-    environment = build_environment(host_environment, paths, host_home=host_home)
+    environment = build_environment(
+        host_environment, paths, host_home=host_home, sandbox=sandbox
+    )
+    command = build_argv(firefox, paths.profile)
+    if sandbox == "bwrap":
+        bwrap_binary = shutil.which("bwrap")
+        if bwrap_binary is None:
+            raise DependencyError(
+                "bubblewrap (bwrap) is required for the filesystem sandbox; "
+                "install it or set PRIVACYFOX_SANDBOX=none explicitly"
+            )
+        real_home = host_home or Path.home()
+        xauthority = host_environment.get("XAUTHORITY")
+        if not xauthority:
+            candidate = real_home / ".Xauthority"
+            xauthority = str(candidate) if candidate.is_file() else None
+        argv = tuple(
+            bwrap.build_bwrap_argv(
+                bwrap=bwrap_binary,
+                host_home=real_home,
+                profile=paths.profile,
+                session_root=paths.root,
+                environment=environment,
+                command=command,
+                xauthority=xauthority,
+            )
+        )
+    else:
+        _LOG.warning(
+            "filesystem sandbox disabled by PRIVACYFOX_SANDBOX=none; the real "
+            "home directory is not hidden"
+        )
+        argv = command
     return LaunchSpec(
         netns_path=Path("/run/netns") / layout.namespace,
         uid=uid,
@@ -187,7 +228,7 @@ def build_spec(
         resolv_conf=paths.resolv_conf,
         error_path=paths.runtime / "launch.error",
         environment=environment,
-        argv=build_argv(firefox, paths.profile),
+        argv=argv,
     )
 
 

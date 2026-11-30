@@ -231,6 +231,7 @@ class HelperServer:
             require_signature=True,
             mount_profile=True,
             fingerprint_persona=fingerprint_persona,
+            sandbox=self.settings.sandbox,
         )
         session = Session(request, on_status=self._emit_status, runner=self.runner)
         self._session = session

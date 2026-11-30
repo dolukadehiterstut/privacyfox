@@ -70,7 +70,8 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 pythonpath = ["src", "tests"]
 markers = [
-  "integration: tests that create namespaces or need root",
+  "integration: tests that create namespaces or change host firewall state",
+  "privileged: tests that need namespaces, root or host setup; skipped by default",
 ]
 
 [tool.ruff]

@@ -58,6 +58,11 @@ Most “browser VPN” setups fail in messy ways: DNS leaks, IPv6 leaks, proxy b
 
 ### Security Model
 - **Root only for privileged network/setup tasks** via `pkexec`/polkit helper.
+- **Firefox runs inside a bubblewrap filesystem sandbox by default**: private
+  `/tmp`, read-only system directories, no real `$HOME`, user/PID namespaces,
+  dropped host capabilities and `no_new_privs`.
+- **Only the display socket you need is passed through** (one X11 or Wayland
+  socket), plus an Xauthority file bind-mounted at a sandbox path when required.
 - **Firefox runs unprivileged** as the desktop user.
 - **No credentials persisted** by privacyFox.
 - **In-memory logging** by default; diagnostics can be copied manually.
@@ -102,13 +107,33 @@ PRIVACYFOX_REQUIRE_VERIFICATION=0 \
 - **Kernel/features**: network namespaces, nftables; Linux 6.5+ recommended for `tmpfs noswap`
 - **Python** 3.11+
 - **Firefox** 128+
-- **System packages**: `iproute2`, `nftables`, `util-linux` (`setpriv`, `mount`), `polkit`
+- **System packages**: `iproute2`, `nftables`, `util-linux` (`setpriv`, `mount`), `bubblewrap` (`bwrap`), `polkit`
 - **Python deps**: `PyQt6`, `PyYAML`
 
 Check everything with:
 
 ```bash
 privacyfox doctor
+```
+
+### Filesystem sandbox setting
+
+bubblewrap is required by default. The privileged launch fails closed if
+`bwrap` is missing or cannot start. For debugging only, you can disable the
+filesystem sandbox explicitly:
+
+```bash
+PRIVACYFOX_SANDBOX=none privacyfox gui
+```
+
+> **Warning:** `PRIVACYFOX_SANDBOX=none` exposes the real home directory and
+> writable host runtime directories to Firefox. Use it only in a disposable lab
+> VM. The GUI and `privacyfox doctor` show a visible warning when it is set.
+
+To run the real filesystem test (needs bubblewrap and namespace support):
+
+```bash
+PRIVACYFOX_BWRAP_INTEGRATION=1 .venv/bin/python -m pytest -m privileged tests/integration/test_bwrap_real.py -v
 ```
 
 ---

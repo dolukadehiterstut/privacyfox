@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -111,6 +112,18 @@ class MainWindow(QMainWindow):
         self._uptime_timer.start()
 
         self._log("privacyFox is ready. The kill switch closes before Firefox starts.")
+        if self.settings.sandbox == "none":
+            self._log(
+                "WARNING: bubblewrap filesystem sandbox is disabled; the real home "
+                "directory is not hidden from Firefox.",
+                "warning",
+            )
+        elif shutil.which("bwrap") is None:
+            self._log(
+                "WARNING: bwrap was not found; sessions will fail closed until it "
+                "is installed.",
+                "warning",
+            )
         if not require_verification:
             self._log("Verification is disabled; this session is not leak-tested.", "warning")
 

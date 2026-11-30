@@ -18,6 +18,7 @@ from privacyfox.core.doctor import (
     _check_privileges,
     _check_profiles,
     _check_programs,
+    _check_sandbox,
     _check_verifier,
 )
 from privacyfox.util import sha256_file
@@ -109,6 +110,30 @@ def test_missing_programs_fail(monkeypatch: pytest.MonkeyPatch) -> None:
     assert programs.status is CheckStatus.FAIL
     polkit = next(item for item in results if item.name == "polkit")
     assert polkit.status is CheckStatus.WARN
+
+
+def test_sandbox_warns_when_explicitly_disabled(tmp_path: Path) -> None:
+    settings = replace(settings_for(tmp_path), sandbox="none")
+    result = _check_sandbox(settings)
+    assert result.status is CheckStatus.WARN
+    assert "disabled" in result.detail
+
+
+def test_sandbox_fails_when_bwrap_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
+    result = _check_sandbox(settings_for(tmp_path))
+    assert result.status is CheckStatus.FAIL
+    assert "bwrap" in result.detail
+
+
+def test_sandbox_is_ok_with_bwrap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    result = _check_sandbox(settings_for(tmp_path))
+    assert result.status is CheckStatus.OK
 
 
 def test_missing_firefox_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
