@@ -21,6 +21,7 @@ from privacyfox.core.doctor import (
     _check_programs,
     _check_sandbox,
     _check_verifier,
+    run_checks,
 )
 from privacyfox.util import sha256_file
 
@@ -154,6 +155,19 @@ def test_missing_display_is_a_warning() -> None:
     result = _check_display({})
     assert result.status is CheckStatus.WARN
     assert "no DISPLAY" in result.detail
+
+
+def test_run_checks_includes_display_check(tmp_path: Path) -> None:
+    settings = settings_for(tmp_path)
+    report = run_checks(
+        settings,
+        euid=1000,
+        kernel_release="6.8.0",
+        environment={"DISPLAY": ":0"},
+    )
+    display = next(check for check in report.checks if check.name == "display")
+    assert display.status is CheckStatus.WARN
+    assert "X11" in display.detail
 
 
 def test_missing_firefox_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

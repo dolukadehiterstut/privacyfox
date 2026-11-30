@@ -319,6 +319,7 @@ class SessionProfile:
 
     def prepare(self, *, mount: bool = True) -> None:
         try:
+            self.persona = self.persona or select_persona(self.fingerprint_persona)
             self._prepare_root(mount=mount)
             self._create_directories()
             self._install_extensions()

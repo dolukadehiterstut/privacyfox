@@ -31,3 +31,10 @@ if "$PYTHON" -m mypy --version >/dev/null 2>&1; then
 else
   echo "==> mypy not installed; skipping"
 fi
+
+if command -v nft >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1; then
+  echo "==> nftables ruleset check"
+  bash scripts/check-nftables.sh
+else
+  echo "==> nftables ruleset check skipped (nft/unshare not available)"
+fi
