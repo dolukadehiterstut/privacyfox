@@ -7,8 +7,8 @@ using System.Threading;
 class PrivacyFoxWfpEnforcer {
     const uint RPC_C_AUTHN_WINNT = 10;
     const uint FWPM_SESSION_FLAG_DYNAMIC = 0x00000001;
-    const uint FWP_ACTION_BLOCK = 0x00001001; // FWP_ACTION_BLOCK | FWP_ACTION_FLAG_TERMINATING
-    const uint FWP_ACTION_PERMIT = 0x00001002; // FWP_ACTION_PERMIT | FWP_ACTION_FLAG_TERMINATING
+    const uint FWP_ACTION_BLOCK = 0x00000001 | 0x00001000;  // FWP_ACTION_BLOCK | FWP_ACTION_FLAG_TERMINATING
+    const uint FWP_ACTION_PERMIT = 0x00000002 | 0x00001000; // FWP_ACTION_PERMIT | FWP_ACTION_FLAG_TERMINATING
     const uint FWP_UINT64 = 4;  // FWP_DATA_TYPE: FWP_UINT64
     const uint FWP_UINT32 = 3;
     const uint FWP_UINT16 = 2;
@@ -72,10 +72,21 @@ class PrivacyFoxWfpEnforcer {
         [FieldOffset(0)] public byte uint8;
         [FieldOffset(0)] public ushort uint16;
         [FieldOffset(0)] public uint uint32;
-        [FieldOffset(0)] public ulong uint64;
-        [FieldOffset(0)] public IntPtr sd;
+        [FieldOffset(0)] public IntPtr uint64;   // pointer to UINT64
+        [FieldOffset(0)] public sbyte int8;
+        [FieldOffset(0)] public short int16;
+        [FieldOffset(0)] public int int32;
+        [FieldOffset(0)] public IntPtr int64;    // pointer to INT64
+        [FieldOffset(0)] public float float32;
+        [FieldOffset(0)] public IntPtr double64; // pointer to double
+        [FieldOffset(0)] public IntPtr byteArray16;
         [FieldOffset(0)] public IntPtr byteBlob;
+        [FieldOffset(0)] public IntPtr sid;
+        [FieldOffset(0)] public IntPtr sd;
+        [FieldOffset(0)] public IntPtr tokenInformation;
+        [FieldOffset(0)] public IntPtr tokenAccessInformation;
         [FieldOffset(0)] public IntPtr unicodeString;
+        [FieldOffset(0)] public IntPtr byteArray6;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -107,8 +118,13 @@ class PrivacyFoxWfpEnforcer {
         public FWP_CONDITION_VALUE0 conditionValue;
     }
 
+    // type (4) + GUID filterType/calloutKey (16) = 20 bytes.
+    // Next field in FWPM_FILTER0 is 8-byte aligned, so marshaler pads to 24 there.
     [StructLayout(LayoutKind.Sequential)]
-    struct FWPM_ACTION0 { public uint type; public Guid filterType; }
+    struct FWPM_ACTION0 {
+        public uint type;
+        public Guid filterType;
+    }
 
     // NOTE: union at providerContextKey is 16 bytes (GUID). rawContext is 8 bytes within same union.
     [StructLayout(LayoutKind.Explicit)]
@@ -155,7 +171,13 @@ class PrivacyFoxWfpEnforcer {
     static IntPtr appIdBlobPtr = IntPtr.Zero;
     static volatile bool running = true;
 
+    static bool IsAdmin() {
+        try { return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
+        catch { return false; }
+    }
+
     static int Main(string[] args) {
+        Console.WriteLine("INFO admin=" + IsAdmin());
         string app = null;
         var allow = new List<string>();
         for (int i = 0; i < args.Length; i++) {
@@ -169,7 +191,7 @@ class PrivacyFoxWfpEnforcer {
         Console.CancelKeyPress += (s, e) => { e.Cancel = true; running = false; };
         try {
             string err = Install(app, allow.ToArray());
-            if (err != "OK") { Console.Error.WriteLine(err); return 1; }
+            if (err != "OK") { Console.Error.WriteLine(err); Console.Out.Flush(); return 1; }
             Console.WriteLine("READY");
             Console.WriteLine("APP=" + app);
             Console.WriteLine("ALLOW=" + string.Join(",", allow.ToArray()));
@@ -283,8 +305,7 @@ class PrivacyFoxWfpEnforcer {
             f.displayData = new FWPM_DISPLAY_DATA0 { name = name, description = "privacyfox" };
             f.layerKey = layer;
             f.subLayerKey = SublayerKey;
-            f.weight.type = FWP_UINT64;
-            f.weight.value.uint64 = weight;
+            f.weight.type = FWP_EMPTY; // let BFE assign weight
             f.numFilterConditions = (uint)conds.Count;
             f.filterCondition = arr;
             f.action.type = actionType;
