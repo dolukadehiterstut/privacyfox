@@ -111,16 +111,28 @@ class Settings:
                 f"{sandbox_raw!r}"
             )
         sandbox: SandboxMode = "bwrap" if sandbox_raw == "bwrap" else "none"
+        if sys.platform == "win32":
+            local = Path(env.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+            program_data = Path(env.get("ProgramData", r"C:\ProgramData"))
+            default_runtime = local / "privacyfox" / "runtime"
+            default_helper = local / "privacyfox" / "bin" / "privacyfox-service-client.exe"
+            default_verifier = program_data / "privacyfox" / "xpi" / "verifier.xpi"
+            default_native_host = program_data / "privacyfox" / "native-host" / "privacyfox-verifier-host.exe"
+        else:
+            default_runtime = RUNTIME_DIR
+            default_helper = SYSTEM_HELPER_PATH
+            default_verifier = SYSTEM_VERIFIER_XPI
+            default_native_host = SYSTEM_VERIFIER_HOST
         return cls(
             profile_dirs=tuple(profile_dirs),
-            helper_path=Path(env.get("PRIVACYFOX_HELPER", str(SYSTEM_HELPER_PATH))).expanduser(),
+            helper_path=Path(env.get("PRIVACYFOX_HELPER", str(default_helper))).expanduser(),
             firefox_path=firefox_path,
-            runtime_dir=Path(env.get("PRIVACYFOX_RUNTIME_DIR", str(RUNTIME_DIR))).expanduser(),
+            runtime_dir=Path(env.get("PRIVACYFOX_RUNTIME_DIR", str(default_runtime))).expanduser(),
             verifier_xpi=Path(
-                env.get("PRIVACYFOX_VERIFIER_XPI", str(SYSTEM_VERIFIER_XPI))
+                env.get("PRIVACYFOX_VERIFIER_XPI", str(default_verifier))
             ).expanduser(),
             native_host_path=Path(
-                env.get("PRIVACYFOX_NATIVE_HOST", str(SYSTEM_VERIFIER_HOST))
+                env.get("PRIVACYFOX_NATIVE_HOST", str(default_native_host))
             ).expanduser(),
             require_verification=require not in {"0", "false", "no", "off"},
             sandbox=sandbox,

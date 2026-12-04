@@ -183,6 +183,7 @@ def _check_display(environ: Mapping[str, str]) -> CheckResult:
     not, regardless of the browser sandbox.
     """
 
+
     wayland = environ.get("WAYLAND_DISPLAY", "").strip()
     x11 = environ.get("DISPLAY", "").strip()
     if wayland:
@@ -216,6 +217,30 @@ def _kernel_version(release: str) -> tuple[int, ...]:
             break
         parts.append(int(digits))
     return tuple(parts)
+
+
+def _check_windows_preview(settings: Settings) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    # Windows 11 target; we still report clearly when backend is not enforcing.
+    release = platform.release()
+    version = platform.version()
+    results.append(
+        CheckResult(
+            "windows backend",
+            CheckStatus.WARN,
+            "Windows native WFP/service backend not implemented yet (preview mode only)",
+            "do not rely on this mode for leak protection; it can launch an isolated Firefox profile but does not enforce WFP kill-switch/DNS/IPv6 controls",
+        )
+    )
+    results.append(
+        CheckResult(
+            "windows version",
+            CheckStatus.OK if release in {"10", "11"} or version.startswith("10.") else CheckStatus.WARN,
+            f"Windows release={release} version={version}",
+            "privacyFox Windows target is Windows 11 x64 only" if not version.startswith("10.") else "",
+        )
+    )
+    return results
 
 
 def _check_kernel(release: str) -> list[CheckResult]:
@@ -279,14 +304,19 @@ def _check_kernel(release: str) -> list[CheckResult]:
 def _check_firefox(settings: Settings) -> CheckResult:
     firefox = settings.firefox_path or find_firefox()
     if firefox is None:
+        remedy = (
+            "install Mozilla Firefox or set PRIVACYFOX_FIREFOX to firefox.exe"
+            if os.name == "nt"
+            else "install firefox or set PRIVACYFOX_FIREFOX to the binary path "
+            f"(tried: {', '.join(FIREFOX_BINARY_CANDIDATES)})"
+        )
         return CheckResult(
             "firefox",
             CheckStatus.FAIL,
             "no Firefox executable found",
-            "install firefox or set PRIVACYFOX_FIREFOX to the binary path "
-            f"(tried: {', '.join(FIREFOX_BINARY_CANDIDATES)})",
+            remedy,
         )
-    if not os.access(firefox, os.X_OK):
+    if os.name != "nt" and not os.access(firefox, os.X_OK):
         return CheckResult(
             "firefox",
             CheckStatus.FAIL,
@@ -297,6 +327,13 @@ def _check_firefox(settings: Settings) -> CheckResult:
 
 
 def _check_policy_dir() -> CheckResult:
+    if os.name == "nt":
+        return CheckResult(
+            "policies directory",
+            CheckStatus.WARN,
+            "Linux /etc/firefox/policies bind-mount is not used on Windows",
+            "Windows build will need a Windows-specific Firefox policy deployment strategy; preview mode uses profile prefs only",
+        )
     if not _POLICY_DIR.is_dir():
         return CheckResult(
             "policies directory",
@@ -328,7 +365,7 @@ def _check_verifier(settings: Settings) -> list[CheckResult]:
                     CheckStatus.FAIL,
                     f"{settings.verifier_xpi} is missing",
                     "install the signed verifier XPI (see scripts/build-verifier.sh) "
-                    "or set PRIVACYFOX_REQUIRE_VERIFICATION=0 for a lab session",
+                    "or set PRIVACYFOX_REQUIRE_VERIFICATION=0 for a lab/preview session",
                 )
             )
         else:
@@ -458,12 +495,19 @@ def _check_runtime(settings: Settings) -> CheckResult:
     runtime = settings.runtime_dir
     if runtime.is_dir():
         return CheckResult("runtime directory", CheckStatus.OK, str(runtime))
+    if os.name == 'nt':
+        return CheckResult(
+            "runtime directory",
+            CheckStatus.WARN,
+            f"{runtime} does not exist yet",
+            "it will be created automatically for preview sessions; Windows service/runtime hardening is not implemented yet",
+        )
     parent = runtime.parent
     if parent.is_dir() and os.access(parent, os.W_OK):
         return CheckResult(
             "runtime directory",
             CheckStatus.OK,
-            f"{runtime} will be created when the helper starts",
+            f"{runtime} will be created by the helper",
         )
     return CheckResult(
         "runtime directory",
@@ -475,6 +519,13 @@ def _check_runtime(settings: Settings) -> CheckResult:
 
 def _check_helper(settings: Settings) -> CheckResult:
     helper = settings.helper_path
+    if os.name == 'nt':
+        return CheckResult(
+            "windows service",
+            CheckStatus.WARN,
+            "native Windows service/WFP backend is not installed (preview mode only)",
+            "a future Windows build will install a signed privacyFox service; do not rely on preview mode for network enforcement",
+        )
     if not helper.is_file():
         return CheckResult(
             "privileged helper",
@@ -513,17 +564,26 @@ def run_checks(
         geteuid = getattr(os, "geteuid", None)
         resolved_euid = int(geteuid()) if geteuid is not None else None
     checks.append(_check_privileges(resolved_euid))
-    checks.extend(_check_programs())
-    checks.append(_check_sandbox(settings))
-    checks.append(_check_display(os.environ if environment is None else environment))
-    checks.extend(
-        _check_kernel(platform.release() if kernel_release is None else kernel_release)
-    )
-    checks.append(_check_firefox(settings))
-    checks.append(_check_policy_dir())
-    checks.extend(_check_verifier(settings))
-    checks.append(_check_profiles(settings))
-    checks.append(_check_runtime(settings))
-    checks.append(_check_helper(settings))
+    if os.name == 'nt':
+        checks.extend(_check_windows_preview(settings))
+        checks.append(_check_display(os.environ if environment is None else environment))
+        checks.append(_check_firefox(settings))
+        checks.extend(_check_verifier(settings))
+        checks.append(_check_profiles(settings))
+        checks.append(_check_runtime(settings))
+        checks.append(_check_helper(settings))
+    else:
+        checks.extend(_check_programs())
+        checks.append(_check_sandbox(settings))
+        checks.append(_check_display(os.environ if environment is None else environment))
+        checks.extend(
+            _check_kernel(platform.release() if kernel_release is None else kernel_release)
+        )
+        checks.append(_check_firefox(settings))
+        checks.append(_check_policy_dir())
+        checks.extend(_check_verifier(settings))
+        checks.append(_check_profiles(settings))
+        checks.append(_check_runtime(settings))
+        checks.append(_check_helper(settings))
     checks.extend(extra_checks)
     return DoctorReport(tuple(checks))

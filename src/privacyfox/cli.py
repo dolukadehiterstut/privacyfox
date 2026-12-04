@@ -84,6 +84,12 @@ def _cmd_start(args: argparse.Namespace) -> int:
     settings = _settings(args)
     catalog = ProfileCatalog.load(settings.profile_dirs)
     profile = catalog.get(args.profile)
+
+    if sys.platform == "win32":
+        from privacyfox.platforms.windows.preview_session import run_windows_preview
+
+        return run_windows_preview(settings, profile)
+
     environment = display_environment()
     if not environment.get("DISPLAY") and not environment.get("WAYLAND_DISPLAY"):
         print(
