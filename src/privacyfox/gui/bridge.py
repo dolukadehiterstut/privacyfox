@@ -144,7 +144,7 @@ class HelperBridge(QObject):
                 return
             try:
                 if self._is_windows_preview:
-                    self._start_windows_preview(profile)
+                    self._start_windows_wfp(profile)
                 else:
                     self._client.start_session(
                         profile,
@@ -241,17 +241,19 @@ class HelperBridge(QObject):
             )
         return StatusSnapshot(state=SessionState.IDLE, message="Preview session closed")
 
-    def _start_windows_preview(self, profile_slug: str) -> None:
+    def _start_windows_wfp(self, profile_slug: str) -> None:
         from privacyfox.config import ProfileCatalog, resolve_profile
         from privacyfox.core.profile import SessionProfile, select_persona
         from privacyfox.models import SessionPaths
         from privacyfox.util import find_firefox, new_session_id
+        import socket
+        import time
 
         if self._preview_proc is not None and self._preview_proc.poll() is None:
-            raise PrivacyFoxError("A preview session is already running")
+            raise PrivacyFoxError("A session is already running")
 
-        self.status_changed.emit(StatusSnapshot(state=SessionState.PREPARING, message="Preparing Windows preview session (no network enforcement)..."))
-        self.log_message.emit("Windows preview mode: no WFP kill switch/DNS/IPv6 enforcement is active.", "warning")
+        self.status_changed.emit(StatusSnapshot(state=SessionState.PREPARING, message="Preparing Windows WFP-enforced session..."))
+        self.log_message.emit("Windows WFP mode: applying app-scoped default-block filters for Firefox. DNS/IPv6 blocked for Firefox; only pinned profile endpoints allowed.", "warning")
 
         catalog = ProfileCatalog.load(self.settings.profile_dirs)
         profile = catalog.get(profile_slug)
@@ -259,16 +261,27 @@ class HelperBridge(QObject):
         if firefox is None:
             raise PrivacyFoxError("Firefox was not found. Install Mozilla Firefox or set PRIVACYFOX_FIREFOX to firefox.exe.")
 
-        session_id = new_session_id()
-        paths = SessionPaths.from_root(self.settings.runtime_dir / session_id)
-        persona = select_persona("random")
-
         def _resolve_host(host: str) -> list[str]:
-            import socket
             infos = socket.getaddrinfo(host, None, family=socket.AF_INET, type=socket.SOCK_STREAM)
             return [str(info[4][0]) for info in infos]
 
         resolved = resolve_profile(profile, _resolve_host)
+        allow = []
+        seen = set()
+        for ep in resolved.endpoints:
+            for ip in ep.ips:
+                for port in ep.ports:
+                    key = f"{ip}:{port}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    allow.append(key)
+        if not allow:
+            raise PrivacyFoxError("No pinned endpoint allowlist entries; refusing to start (fail closed).")
+
+        session_id = new_session_id()
+        paths = SessionPaths.from_root(self.settings.runtime_dir / session_id)
+        persona = select_persona("random")
         session = SessionProfile(
             paths=paths,
             profile=resolved,
@@ -286,6 +299,61 @@ class HelperBridge(QObject):
         session.prepare(mount=False)
         self._write_windows_homepage(paths)
 
+        repo_root = Path(__file__).resolve().parents[3]
+        enforcer = repo_root / "windows" / "service-cs" / "PrivacyFoxWfpEnforcer.exe"
+        if not enforcer.exists():
+            raise PrivacyFoxError(f"WFP enforcer missing: {enforcer}. Build windows/service-cs/PrivacyFoxWfpEnforcer.cs with csc.exe.")
+
+        enforcer_log = paths.runtime / "wfp-enforcer.log"
+        enforcer_cmd = [
+            str(enforcer),
+            "--app", str(firefox),
+            "--allow", ",".join(allow),
+        ]
+        # Launch elevated enforcer (UAC prompt if needed). GUI process stays non-elevated.
+        ps = subprocess.run(
+            [
+                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                (
+                    f"$p=Start-Process -FilePath '{str(enforcer)}' "
+                    f"-ArgumentList @('--app','{str(firefox)}','--allow','{','.join(allow)}') "
+                    f"-Verb RunAs -PassThru -WindowStyle Hidden "
+                    f"-RedirectStandardOutput '{str(enforcer_log)}' -RedirectStandardError '{str(enforcer_log)}.err'; "
+                    "$p.Id"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if ps.returncode != 0:
+            out = (ps.stdout or "") + (ps.stderr or "")
+            raise PrivacyFoxError("Failed to launch elevated WFP enforcer (UAC denied or error): " + out.strip())
+        pid_txt = (ps.stdout or "").strip().splitlines()[-1].strip() if (ps.stdout or "").strip() else ""
+        if not pid_txt.isdigit():
+            out = (ps.stdout or "") + (ps.stderr or "")
+            raise PrivacyFoxError("Could not get WFP enforcer PID: " + out.strip())
+        enforcer_pid = int(pid_txt)
+        self._preview_enforcer = _WindowsProcessHandle(enforcer_pid)
+        self.log_message.emit(f"WFP enforcer started elevated (pid {enforcer_pid}). Waiting for READY...", "info")
+
+        ready = False
+        deadline = time.time() + 20
+        log_text = ""
+        while time.time() < deadline:
+            if self._preview_enforcer.poll() is not None:
+                log_text = self._read_log(enforcer_log)
+                raise PrivacyFoxError("WFP enforcer exited before READY: " + log_text[-1200:])
+            log_text = self._read_log(enforcer_log)
+            if "READY" in log_text:
+                ready = True
+                break
+            low = log_text.lower()
+            if "failed" in low or "0x00000005" in low or "usage:" in low:
+                raise PrivacyFoxError("WFP enforcer failed: " + log_text[-1200:])
+            time.sleep(0.2)
+        if not ready:
+            raise PrivacyFoxError("Timed out waiting for WFP enforcer READY: " + log_text[-1200:])
+
         env = os.environ.copy()
         env.update({
             "HOME": str(paths.home),
@@ -297,8 +365,7 @@ class HelperBridge(QObject):
         })
         args = [
             str(firefox),
-            "--profile",
-            str(paths.profile),
+            "--profile", str(paths.profile),
             "--no-remote",
             "--new-instance",
             (paths.profile / "homepage.html").as_uri(),
@@ -311,13 +378,25 @@ class HelperBridge(QObject):
         self.status_changed.emit(
             StatusSnapshot(
                 state=SessionState.CONNECTING,
-                message="Windows preview running (NO WFP kill switch / DNS / IPv6 enforcement). Not protected.",
+                message="Windows WFP enforcement ACTIVE (Firefox app default-block; DNS/IPv6 blocked; pinned allowlist only).",
                 profile_slug=resolved.slug,
                 profile_name=resolved.name,
                 started_at=self._preview_started_at,
             )
         )
-        self._spawn(lambda: self._monitor_windows_preview(proc, session), "pf-win-preview-monitor")
+        self._spawn(lambda: self._monitor_windows_preview(proc, session, self._preview_enforcer), "pf-win-wfp-monitor")
+
+    def _read_log(self, path) -> str:
+        try:
+            p = Path(path)
+            if p.exists():
+                return p.read_text(encoding='utf-8', errors='replace')
+            p2 = Path(str(path) + '.err')
+            if p2.exists():
+                return p2.read_text(encoding='utf-8', errors='replace')
+        except Exception:
+            return ''
+        return ''
 
     def _write_windows_homepage(self, paths) -> None:
         try:
@@ -328,8 +407,9 @@ class HelperBridge(QObject):
             banner = (
                 "<div style='margin:16px;padding:12px 14px;border:1px solid #f59e0b;"
                 "background:#3a2a00;color:#fde68a;font:14px sans-serif;border-radius:8px'>"
-                "<strong>Windows preview mode:</strong> no WFP kill-switch, DNS, or IPv6 enforcement is active. "
-                "This session is NOT protected like the Linux backend.</div>"
+                "<strong>Windows WFP mode:</strong> Firefox app traffic is default-blocked by WFP; "
+                "only pinned profile endpoints are allowed. DNS/IPv6 blocked for Firefox. "
+                "Not equivalent to Linux namespace isolation.</div>"
             )
             if "<body>" in html:
                 page.write_text(html.replace("<body>", "<body>" + banner, 1), encoding="utf-8")
@@ -349,17 +429,27 @@ class HelperBridge(QObject):
 
     def _stop_windows_preview(self) -> None:
         proc = self._preview_proc
-        if proc is None:
+        enforcer = getattr(self, "_preview_enforcer", None)
+        if proc is None and enforcer is None:
             self.status_changed.emit(StatusSnapshot(state=SessionState.IDLE, message="Ready"))
             return
-        self.status_changed.emit(StatusSnapshot(state=SessionState.STOPPING, message="Stopping Windows preview session..."))
-        if proc.poll() is None:
+        self.status_changed.emit(StatusSnapshot(state=SessionState.STOPPING, message="Stopping Windows session and removing WFP filters..."))
+        if proc is not None and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=5)
             except Exception:
                 try:
                     proc.kill()
+                except Exception:
+                    pass
+        if enforcer is not None and enforcer.poll() is None:
+            try:
+                enforcer.terminate()
+                enforcer.wait(timeout=5)
+            except Exception:
+                try:
+                    enforcer.kill()
                 except Exception:
                     pass
         # monitor thread will emit IDLE and cleanup
@@ -376,3 +466,34 @@ class HelperBridge(QObject):
 class _NoopRunner:
     def run(self, argv, *, check=True, input_text=None, timeout=None):
         raise PrivacyFoxError(f"command execution is not available in Windows preview mode: {argv}")
+
+
+class _WindowsProcessHandle:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+
+    def poll(self):
+        try:
+            r = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {self.pid}", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            return None if str(self.pid) in (r.stdout or "") else 0
+        except Exception:
+            return None
+
+    def terminate(self):
+        subprocess.run(["taskkill", "/PID", str(self.pid), "/T", "/F"], capture_output=True)
+
+    def kill(self):
+        self.terminate()
+
+    def wait(self, timeout=None):
+        deadline = (datetime.now().timestamp() + timeout) if timeout else None
+        while self.poll() is None:
+            if deadline and datetime.now().timestamp() > deadline:
+                break
+            import time
+            time.sleep(0.2)

@@ -1,0 +1,232 @@
+﻿from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from privacyfox.config import Settings, resolve_profile
+from privacyfox.core.profile import SessionProfile, select_persona
+from privacyfox.errors import ConfigError, ProfileError
+from privacyfox.models import ExtensionProfile, SessionPaths
+from privacyfox.util import find_firefox, new_session_id
+
+
+@dataclass
+class WfpSessionResult:
+    exit_code: int
+
+
+def _is_admin() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _enforcer_exe(repo_root: Path) -> Path:
+    return repo_root / "windows" / "service-cs" / "PrivacyFoxWfpEnforcer.exe"
+
+
+def _collect_allowlist(profile: ExtensionProfile) -> list[str]:
+    # IP:port allowlist. DNS is intentionally NOT allowed.
+    items: list[str] = []
+    seen: set[str] = set()
+    for ep in profile.endpoints:
+        for ip in ep.ips:
+            for port in ep.ports:
+                key = f"{ip}:{port}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(key)
+    return items
+
+
+def run_windows_wfp_session(settings: Settings, profile: ExtensionProfile) -> int:
+    if os.name != "nt":
+        raise ProfileError("Windows WFP session is only supported on Windows")
+    if not _is_admin():
+        raise ProfileError(
+            "Real WFP enforcement requires an elevated Administrator PowerShell/process. "
+            "Current process is not admin. Refusing to run an unprotected session."
+        )
+
+    firefox = settings.firefox_path or find_firefox()
+    if firefox is None:
+        raise ProfileError(
+            "Firefox was not found. Install Mozilla Firefox or set PRIVACYFOX_FIREFOX to firefox.exe."
+        )
+
+    repo_root = Path(__file__).resolve().parents[4]
+    enforcer = _enforcer_exe(repo_root)
+    if not enforcer.exists():
+        raise ProfileError(
+            f"WFP enforcer not found: {enforcer}. Build it with csc.exe (see windows/service-cs)."
+        )
+
+    resolved = resolve_profile(profile, _resolve_host_windows)
+    allow = _collect_allowlist(resolved)
+    if not allow:
+        raise ConfigError("No pinned endpoint IPs/ports available for WFP allowlist; refusing to start.")
+
+    session_id = new_session_id()
+    paths = SessionPaths.from_root(settings.runtime_dir / session_id)
+    persona = select_persona("random")
+    session = SessionProfile(
+        paths=paths,
+        profile=resolved,
+        runner=_NoopRunner(),
+        uid=0,
+        gid=0,
+        verifier_xpi=settings.verifier_xpi if settings.verifier_xpi.exists() else None,
+        verifier_sha256=None,
+        require_verifier=False,
+        require_signature=False,
+        native_host_path=settings.native_host_path,
+        fingerprint_persona="random",
+        persona=persona,
+    )
+    session.prepare(mount=False)
+    _write_windows_homepage(paths)
+
+    allow_arg = ",".join(allow)
+    cmd = [str(enforcer), "--app", str(firefox), "--allow", allow_arg]
+    print("Starting Windows WFP enforcer (fail-closed for Firefox app).", flush=True)
+    print(f"Allowlist entries: {len(allow)} (DNS/IPv6 blocked by default)", flush=True)
+    enforcer_proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+    try:
+        _wait_for_ready(enforcer_proc, timeout=15.0)
+        print("WFP enforcement ACTIVE for Firefox executable.", flush=True)
+        env = os.environ.copy()
+        env.update({
+            "HOME": str(paths.home),
+            "XDG_CACHE_HOME": str(paths.cache),
+            "XDG_CONFIG_HOME": str(paths.home / ".config"),
+            "XDG_DATA_HOME": str(paths.home / ".local" / "share"),
+            "TMPDIR": str(paths.tmp),
+            "MOZ_CRASHREPORTER_DISABLE": "1",
+        })
+        args = [
+            str(firefox),
+            "--profile",
+            str(paths.profile),
+            "--no-remote",
+            "--new-instance",
+            (paths.profile / "homepage.html").as_uri(),
+        ]
+        print(f"Starting Firefox profile (WFP-enforced): {paths.profile}", flush=True)
+        ff = subprocess.Popen(args, env=env)
+        try:
+            return ff.wait()
+        except KeyboardInterrupt:
+            ff.terminate()
+            try:
+                ff.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                ff.kill()
+            return 130
+    finally:
+        try:
+            _stop_enforcer(enforcer_proc)
+        finally:
+            try:
+                session.cleanup()
+            except Exception:
+                pass
+
+
+def _wait_for_ready(proc: subprocess.Popen[str], timeout: float) -> None:
+    deadline = time.time() + timeout
+    output: list[str] = []
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            rest = proc.stdout.read() if proc.stdout else ""
+            if rest:
+                output.append(rest)
+            raise ProfileError("WFP enforcer exited before ready: " + "".join(output).strip())
+        line = proc.stdout.readline() if proc.stdout else ""
+        if line:
+            output.append(line)
+            if "READY" in line:
+                # drain in background
+                t = threading.Thread(target=_drain, args=(proc,), daemon=True)
+                t.start()
+                return
+            if "failed" in line.lower() or "error" in line.lower():
+                # keep reading briefly
+                pass
+        else:
+            time.sleep(0.1)
+    raise ProfileError("Timed out waiting for WFP enforcer READY. Output: " + "".join(output)[-1000:])
+
+
+def _drain(proc: subprocess.Popen[str]) -> None:
+    try:
+        if proc.stdout:
+            for _ in proc.stdout:
+                pass
+    except Exception:
+        pass
+
+
+def _stop_enforcer(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
+
+
+def _write_windows_homepage(paths: SessionPaths) -> None:
+    try:
+        page = paths.profile / "homepage.html"
+        if not page.exists():
+            return
+        html = page.read_text(encoding="utf-8", errors="replace")
+        banner = (
+            "<div style='margin:16px;padding:12px 14px;border:1px solid #b45309;"
+            "background:#3a2a00;color:#fde68a;font:14px sans-serif;border-radius:8px'>"
+            "<strong>Windows WFP mode:</strong> Firefox app traffic is default-blocked by WFP; "
+            "only pinned profile endpoints are allowed. DNS/IPv6 blocked for Firefox. "
+            "This is still under development and not equivalent to Linux namespace isolation.</div>"
+        )
+        if "<body>" in html:
+            page.write_text(html.replace("<body>", "<body>" + banner, 1), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _resolve_host_windows(host: str) -> list[str]:
+    try:
+        infos = socket.getaddrinfo(host, None, family=socket.AF_INET, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ProfileError(f"cannot resolve {host!r}: {exc}") from exc
+    return [str(info[4][0]) for info in infos]
+
+
+class _NoopRunner:
+    def run(self, argv, *, check=True, input_text=None, timeout=None):
+        raise ConfigError(f"command execution is not available in Windows WFP mode: {argv}")
