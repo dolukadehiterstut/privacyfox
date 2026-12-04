@@ -7,14 +7,14 @@ using System.Threading;
 class PrivacyFoxWfpEnforcer {
     const uint RPC_C_AUTHN_WINNT = 10;
     const uint FWPM_SESSION_FLAG_DYNAMIC = 0x00000001;
-    const uint FWP_ACTION_BLOCK = 0x00000001 | 0x00001000;
-    const uint FWP_ACTION_PERMIT = 0x00000002 | 0x00001000;
-    const uint FWP_UINT64 = 8;
-    const uint FWP_UINT32 = 6;
-    const uint FWP_UINT16 = 4;
+    const uint FWP_ACTION_BLOCK = 0x00001001; // FWP_ACTION_BLOCK | FWP_ACTION_FLAG_TERMINATING
+    const uint FWP_ACTION_PERMIT = 0x00001002; // FWP_ACTION_PERMIT | FWP_ACTION_FLAG_TERMINATING
+    const uint FWP_UINT64 = 4;  // FWP_DATA_TYPE: FWP_UINT64
+    const uint FWP_UINT32 = 3;
+    const uint FWP_UINT16 = 2;
     const uint FWP_UINT8 = 1;
     const uint FWP_EMPTY = 0;
-    const uint FWP_BYTE_BLOB_TYPE = 0xa;
+    const uint FWP_BYTE_BLOB_TYPE = 12;
     const uint FWP_MATCH_EQUAL = 0;
     const uint FWP_CONDITION_FLAG_IS_LOOPBACK = 0x00000001;
 
@@ -27,33 +27,133 @@ class PrivacyFoxWfpEnforcer {
     static Guid FWPM_CONDITION_IP_REMOTE_PORT = new Guid("c35a604d-d22b-4e1a-91b4-68f674ee674b");
     static Guid FWPM_CONDITION_FLAGS = new Guid("632ce23b-5167-435c-86d7-e903684aa65c");
 
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct FWPM_DISPLAY_DATA0 { public string name; public string description; }
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct FWPM_SESSION0 { public Guid sessionKey; public FWPM_DISPLAY_DATA0 displayData; public uint flags; public uint txnWaitTimeoutInMSec; public uint processId; public IntPtr sid; public string username; public int kernelMode; }
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct FWPM_PROVIDER0 { public Guid providerKey; public FWPM_DISPLAY_DATA0 displayData; public uint flags; public IntPtr providerData; public string serviceName; }
-    [StructLayout(LayoutKind.Sequential)] struct FWP_BYTE_BLOB { public uint size; public IntPtr data; }
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct FWPM_SUBLAYER0 { public Guid subLayerKey; public FWPM_DISPLAY_DATA0 displayData; public uint flags; public IntPtr providerKey; public FWP_BYTE_BLOB providerData; public ushort weight; }
-    [StructLayout(LayoutKind.Explicit)] struct FWP_VALUE0_UNION { [FieldOffset(0)] public byte uint8; [FieldOffset(0)] public ushort uint16; [FieldOffset(0)] public uint uint32; [FieldOffset(0)] public ulong uint64; [FieldOffset(0)] public IntPtr ptr; }
-    [StructLayout(LayoutKind.Sequential)] struct FWP_VALUE0 { public uint type; public FWP_VALUE0_UNION value; }
-    [StructLayout(LayoutKind.Explicit)] struct FWP_COND_VALUE_UNION { [FieldOffset(0)] public byte uint8; [FieldOffset(0)] public ushort uint16; [FieldOffset(0)] public uint uint32; [FieldOffset(0)] public ulong uint64; [FieldOffset(0)] public IntPtr ptr; }
-    [StructLayout(LayoutKind.Sequential)] struct FWP_CONDITION_VALUE0 { public uint type; public FWP_COND_VALUE_UNION value; }
-    [StructLayout(LayoutKind.Sequential)] struct FWPM_FILTER_CONDITION0 { public Guid fieldKey; public uint matchType; public FWP_CONDITION_VALUE0 conditionValue; }
-    [StructLayout(LayoutKind.Sequential)] struct FWPM_ACTION0 { public uint type; public Guid filterType; }
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct FWPM_FILTER0 {
-        public Guid filterKey; public FWPM_DISPLAY_DATA0 displayData; public uint flags; public IntPtr providerKey; public FWP_BYTE_BLOB providerData; public Guid layerKey; public Guid subLayerKey;
-        public FWP_VALUE0 weight; public uint numFilterConditions; public IntPtr filterCondition; public FWPM_ACTION0 action; public ulong rawContext; public IntPtr providerContextKey; public Guid reserved; public ulong filterId; public FWP_VALUE0 effectiveWeight;
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FWPM_DISPLAY_DATA0 {
+        [MarshalAs(UnmanagedType.LPWStr)] public string name;
+        [MarshalAs(UnmanagedType.LPWStr)] public string description;
     }
 
-    [DllImport("fwpuclnt.dll", CharSet=CharSet.Unicode)] static extern uint FwpmEngineOpen0(string serverName, uint authnService, IntPtr authIdentity, ref FWPM_SESSION0 session, out IntPtr engineHandle);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmEngineClose0(IntPtr engineHandle);
-    [DllImport("fwpuclnt.dll", CharSet=CharSet.Unicode)] static extern uint FwpmProviderAdd0(IntPtr engineHandle, ref FWPM_PROVIDER0 provider, IntPtr sd);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmSubLayerAdd0(IntPtr engineHandle, ref FWPM_SUBLAYER0 subLayer, IntPtr sd);
-    [DllImport("fwpuclnt.dll", CharSet=CharSet.Unicode)] static extern uint FwpmGetAppIdFromFileName0(string fileName, out IntPtr appId);
-    [DllImport("fwpuclnt.dll")] static extern void FwpmFreeMemory0(ref IntPtr p);
-    [DllImport("fwpuclnt.dll", CharSet=CharSet.Unicode)] static extern uint FwpmFilterAdd0(IntPtr engineHandle, ref FWPM_FILTER0 filter, IntPtr sd, out ulong id);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FWPM_SESSION0 {
+        public Guid sessionKey;
+        public FWPM_DISPLAY_DATA0 displayData;
+        public uint flags;
+        public uint txnWaitTimeoutInMSec;
+        public uint processId;
+        public IntPtr sid;
+        public string username;
+        public int kernelMode;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FWPM_PROVIDER0 {
+        public Guid providerKey;
+        public FWPM_DISPLAY_DATA0 displayData;
+        public uint flags;
+        public IntPtr providerData;
+        public string serviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FWP_BYTE_BLOB { public uint size; public IntPtr data; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FWPM_SUBLAYER0 {
+        public Guid subLayerKey;
+        public FWPM_DISPLAY_DATA0 displayData;
+        public uint flags;
+        public IntPtr providerKey; // GUID*
+        public FWP_BYTE_BLOB providerData;
+        public ushort weight;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct FWP_VALUE0_UNION {
+        [FieldOffset(0)] public byte uint8;
+        [FieldOffset(0)] public ushort uint16;
+        [FieldOffset(0)] public uint uint32;
+        [FieldOffset(0)] public ulong uint64;
+        [FieldOffset(0)] public IntPtr sd;
+        [FieldOffset(0)] public IntPtr byteBlob;
+        [FieldOffset(0)] public IntPtr unicodeString;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FWP_VALUE0 { public uint type; public FWP_VALUE0_UNION value; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct FWP_COND_VALUE_UNION {
+        [FieldOffset(0)] public byte uint8;
+        [FieldOffset(0)] public ushort uint16;
+        [FieldOffset(0)] public uint uint32;
+        [FieldOffset(0)] public ulong uint64;
+        [FieldOffset(0)] public IntPtr byteArray16;
+        [FieldOffset(0)] public IntPtr byteBlob;
+        [FieldOffset(0)] public IntPtr sid;
+        [FieldOffset(0)] public IntPtr sd;
+        [FieldOffset(0)] public IntPtr tokenInformation;
+        [FieldOffset(0)] public IntPtr tokenAccessInformation;
+        [FieldOffset(0)] public IntPtr unicodeString;
+        [FieldOffset(0)] public IntPtr rangeValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FWP_CONDITION_VALUE0 { public uint type; public FWP_COND_VALUE_UNION value; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FWPM_FILTER_CONDITION0 {
+        public Guid fieldKey;
+        public uint matchType;
+        public FWP_CONDITION_VALUE0 conditionValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FWPM_ACTION0 { public uint type; public Guid filterType; }
+
+    // NOTE: union at providerContextKey is 16 bytes (GUID). rawContext is 8 bytes within same union.
+    [StructLayout(LayoutKind.Explicit)]
+    struct FWPM_FILTER0_UNION {
+        [FieldOffset(0)] public ulong rawContext;
+        [FieldOffset(0)] public Guid providerContextKey;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FWPM_FILTER0 {
+        public Guid filterKey;
+        public FWPM_DISPLAY_DATA0 displayData;
+        public uint flags;
+        public IntPtr providerKey;        // GUID*
+        public FWP_BYTE_BLOB providerData;
+        public Guid layerKey;
+        public Guid subLayerKey;
+        public FWP_VALUE0 weight;
+        public uint numFilterConditions;
+        public IntPtr filterCondition;    // FWPM_FILTER_CONDITION0*
+        public FWPM_ACTION0 action;
+        public FWPM_FILTER0_UNION context;
+        public IntPtr reserved;           // GUID*
+        public ulong filterId;
+        public FWP_VALUE0 effectiveWeight;
+    }
+
+    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
+    static extern uint FwpmEngineOpen0(string serverName, uint authnService, IntPtr authIdentity, ref FWPM_SESSION0 session, out IntPtr engineHandle);
+    [DllImport("fwpuclnt.dll")]
+    static extern uint FwpmEngineClose0(IntPtr engineHandle);
+    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
+    static extern uint FwpmProviderAdd0(IntPtr engineHandle, ref FWPM_PROVIDER0 provider, IntPtr sd);
+    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
+    static extern uint FwpmSubLayerAdd0(IntPtr engineHandle, ref FWPM_SUBLAYER0 subLayer, IntPtr sd);
+    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
+    static extern uint FwpmGetAppIdFromFileName0(string fileName, out IntPtr appId);
+    [DllImport("fwpuclnt.dll")]
+    static extern void FwpmFreeMemory0(ref IntPtr p);
+    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
+    static extern uint FwpmFilterAdd0(IntPtr engineHandle, ref FWPM_FILTER0 filter, IntPtr sd, out ulong id);
 
     static IntPtr engine = IntPtr.Zero;
     static IntPtr appIdBlobPtr = IntPtr.Zero;
-    static bool running = true;
+    static volatile bool running = true;
 
     static int Main(string[] args) {
         string app = null;
@@ -66,7 +166,7 @@ class PrivacyFoxWfpEnforcer {
             Console.Error.WriteLine("Usage: PrivacyFoxWfpEnforcer.exe --app <firefox.exe> --allow ip:port,ip:port");
             return 2;
         }
-        Console.CancelKeyPress += (s,e) => { e.Cancel = true; running = false; };
+        Console.CancelKeyPress += (s, e) => { e.Cancel = true; running = false; };
         try {
             string err = Install(app, allow.ToArray());
             if (err != "OK") { Console.Error.WriteLine(err); return 1; }
@@ -80,6 +180,7 @@ class PrivacyFoxWfpEnforcer {
         finally {
             Cleanup();
             Console.WriteLine("CLEANED");
+            Console.Out.Flush();
         }
     }
 
@@ -106,51 +207,78 @@ class PrivacyFoxWfpEnforcer {
         r = FwpmGetAppIdFromFileName0(appPath, out appIdBlobPtr);
         if (r != 0) return "FwpmGetAppIdFromFileName0 failed: 0x" + r.ToString("x8");
 
-        // allow loopback for Firefox multiprocess IPC
         string e;
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v4", 0x3000); if (e != null) return e;
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v6", 0x3000); if (e != null) return e;
+        // Allow loopback for Firefox multiprocess IPC
+        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v4", 0x3000);
+        if (e != null) return e;
+        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v6", 0x3000);
+        if (e != null) return e;
 
         foreach (var item in allow) {
-            var s = (item ?? "").Trim(); if (s.Length == 0) continue;
-            int idx = s.LastIndexOf(':'); if (idx <= 0) continue;
-            string ip = s.Substring(0, idx).Trim(); ushort port = ushort.Parse(s.Substring(idx+1).Trim());
-            e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, ip, port, false, "allow " + ip + ":" + port, 0x2000); if (e != null) return e;
+            var s = (item ?? "").Trim();
+            if (s.Length == 0) continue;
+            int idx = s.LastIndexOf(':');
+            if (idx <= 0) continue;
+            string ip = s.Substring(0, idx).Trim();
+            ushort port = ushort.Parse(s.Substring(idx + 1).Trim());
+            e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, ip, port, false, "allow " + ip + ":" + port, 0x2000);
+            if (e != null) return e;
         }
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_BLOCK, null, 0, false, "block v4 app", 0x1000); if (e != null) return e;
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWP_ACTION_BLOCK, null, 0, false, "block v6 app", 0x1000); if (e != null) return e;
+
+        // Default block for this app (DNS included because no DNS endpoint is allowlisted)
+        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_BLOCK, null, 0, false, "block v4 app", 0x1000);
+        if (e != null) return e;
+        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWP_ACTION_BLOCK, null, 0, false, "block v6 app", 0x1000);
+        if (e != null) return e;
+
         return "OK";
     }
 
     static string AddFilter(Guid layer, uint actionType, string ip, ushort port, bool loopbackOnly, string name, ulong weight) {
         var conds = new List<FWPM_FILTER_CONDITION0>();
+
+        // Match only this app.
         var c0 = new FWPM_FILTER_CONDITION0();
-        c0.fieldKey = FWPM_CONDITION_ALE_APP_ID; c0.matchType = FWP_MATCH_EQUAL;
-        c0.conditionValue.type = FWP_BYTE_BLOB_TYPE; c0.conditionValue.value.ptr = appIdBlobPtr;
+        c0.fieldKey = FWPM_CONDITION_ALE_APP_ID;
+        c0.matchType = FWP_MATCH_EQUAL;
+        c0.conditionValue.type = FWP_BYTE_BLOB_TYPE;
+        c0.conditionValue.value.byteBlob = appIdBlobPtr; // pointer to FWP_BYTE_BLOB
         conds.Add(c0);
 
         if (loopbackOnly) {
+            // FWPM_CONDITION_FLAGS is a bitmask; use FLAGS_ALL_SET.
             var c = new FWPM_FILTER_CONDITION0();
-            c.fieldKey = FWPM_CONDITION_FLAGS; c.matchType = FWP_MATCH_EQUAL;
-            c.conditionValue.type = FWP_UINT32; c.conditionValue.value.uint32 = FWP_CONDITION_FLAG_IS_LOOPBACK;
+            c.fieldKey = FWPM_CONDITION_FLAGS;
+            c.matchType = 4; // FWP_MATCH_FLAGS_ALL_SET
+            c.conditionValue.type = FWP_UINT32;
+            c.conditionValue.value.uint32 = FWP_CONDITION_FLAG_IS_LOOPBACK;
             conds.Add(c);
         }
+
         if (!string.IsNullOrEmpty(ip)) {
             uint ipNum = IpToUintBE(ip);
             var c1 = new FWPM_FILTER_CONDITION0();
-            c1.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS; c1.matchType = FWP_MATCH_EQUAL;
-            c1.conditionValue.type = FWP_UINT32; c1.conditionValue.value.uint32 = ipNum;
+            c1.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+            c1.matchType = FWP_MATCH_EQUAL;
+            c1.conditionValue.type = FWP_UINT32;
+            c1.conditionValue.value.uint32 = ipNum;
             conds.Add(c1);
+
             var c2 = new FWPM_FILTER_CONDITION0();
-            c2.fieldKey = FWPM_CONDITION_IP_REMOTE_PORT; c2.matchType = FWP_MATCH_EQUAL;
-            c2.conditionValue.type = FWP_UINT16; c2.conditionValue.value.uint16 = port;
+            c2.fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+            c2.matchType = FWP_MATCH_EQUAL;
+            c2.conditionValue.type = FWP_UINT16;
+            c2.conditionValue.value.uint16 = port;
             conds.Add(c2);
         }
 
         int sz = Marshal.SizeOf(typeof(FWPM_FILTER_CONDITION0));
         IntPtr arr = Marshal.AllocHGlobal(sz * conds.Count);
         try {
-            for (int i=0;i<conds.Count;i++) Marshal.StructureToPtr(conds[i], arr + i*sz, false);
+            for (int i = 0; i < conds.Count; i++) {
+                Marshal.StructureToPtr(conds[i], arr + (i * sz), false);
+            }
+
             var f = new FWPM_FILTER0();
             f.displayData = new FWPM_DISPLAY_DATA0 { name = name, description = "privacyfox" };
             f.layerKey = layer;
@@ -160,20 +288,35 @@ class PrivacyFoxWfpEnforcer {
             f.numFilterConditions = (uint)conds.Count;
             f.filterCondition = arr;
             f.action.type = actionType;
+
             ulong id;
             uint r = FwpmFilterAdd0(engine, ref f, IntPtr.Zero, out id);
             if (r != 0) return "FwpmFilterAdd0(" + name + ") failed: 0x" + r.ToString("x8");
             Console.WriteLine("FILTER_OK " + name + " id=" + id);
             return null;
-        } finally { Marshal.FreeHGlobal(arr); }
+        }
+        finally {
+            // Free unmanaged strings/structures we created for conditions.
+            for (int i = 0; i < conds.Count; i++) {
+                Marshal.DestroyStructure(arr + (i * sz), typeof(FWPM_FILTER_CONDITION0));
+            }
+            Marshal.FreeHGlobal(arr);
+        }
     }
 
     static uint IpToUintBE(string ip) {
-        var p = ip.Split('.'); return ((uint)byte.Parse(p[0])<<24)|((uint)byte.Parse(p[1])<<16)|((uint)byte.Parse(p[2])<<8)|(uint)byte.Parse(p[3]);
+        var p = ip.Split('.');
+        return ((uint)byte.Parse(p[0]) << 24) | ((uint)byte.Parse(p[1]) << 16) | ((uint)byte.Parse(p[2]) << 8) | (uint)byte.Parse(p[3]);
     }
 
     static void Cleanup() {
-        if (engine != IntPtr.Zero) { try { FwpmEngineClose0(engine); } catch {} engine = IntPtr.Zero; }
-        if (appIdBlobPtr != IntPtr.Zero) { try { FwpmFreeMemory0(ref appIdBlobPtr); } catch {} appIdBlobPtr = IntPtr.Zero; }
+        if (engine != IntPtr.Zero) {
+            try { FwpmEngineClose0(engine); } catch { }
+            engine = IntPtr.Zero;
+        }
+        if (appIdBlobPtr != IntPtr.Zero) {
+            try { FwpmFreeMemory0(ref appIdBlobPtr); } catch { }
+            appIdBlobPtr = IntPtr.Zero;
+        }
     }
 }
