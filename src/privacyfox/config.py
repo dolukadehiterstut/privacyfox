@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -128,6 +129,14 @@ class Settings:
 
 def _default_profile_dirs() -> list[Path]:
     package_data = Path(__file__).resolve().parent / "data" / "extensions"
+    if sys.platform == "win32":
+        local = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        program_data = Path(os.environ.get("ProgramData", r"C:\ProgramData"))
+        return [
+            package_data,
+            local / "privacyfox" / "extensions",
+            program_data / "privacyfox" / "extensions",
+        ]
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
     return [
         package_data,

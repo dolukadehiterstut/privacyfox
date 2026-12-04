@@ -4,6 +4,9 @@ import logging
 from pathlib import Path
 
 import pytest
+import sys
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap sandbox is Linux-specific")
 
 from privacyfox.browsers import firefox as firefox_launch
 from privacyfox.core.profile import select_persona

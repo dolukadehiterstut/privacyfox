@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import logging
 import os
-import pwd
 import queue
 import re
 import shutil
@@ -26,6 +24,16 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, TextIO
+
+try:
+    import fcntl
+except ImportError:  # Windows: helper daemon is Linux-only.
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import pwd
+except ImportError:  # Windows: helper daemon is Linux-only.
+    pwd = None  # type: ignore[assignment]
 
 from privacyfox import logging as pf_logging
 from privacyfox.config import ProfileCatalog, Settings
@@ -327,6 +335,8 @@ class HelperServer:
 
 
 def _resolve_user(uid: int | None) -> tuple[int, int, Path]:
+    if pwd is None:
+        raise HelperError("the Linux privileged helper is not supported on this platform")
     if uid is None:
         raw = os.environ.get("PKEXEC_UID")
         if raw is not None:
@@ -424,6 +434,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runtime-dir", type=Path, default=None)
     parser.add_argument("--log-level", default=None)
     args = parser.parse_args(argv)
+
+    if fcntl is None or pwd is None:
+        print(
+            "privacyfox-helper is the Linux privileged helper and is not supported on this platform; "
+            "use the Windows service backend on Windows 11.",
+            file=sys.stderr,
+        )
+        return 2
 
     if os.geteuid() != 0:
         print(

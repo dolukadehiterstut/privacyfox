@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import pytest
+import sys
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap sandbox is Linux-specific")
 
 from privacyfox.browsers import bwrap
 from privacyfox.errors import ConfigError

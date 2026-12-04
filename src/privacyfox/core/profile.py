@@ -20,6 +20,7 @@ import logging
 import os
 import random
 import shutil
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -338,7 +339,7 @@ class SessionProfile:
             self.unmount()
         if self.paths.root.exists():
             try:
-                shutil.rmtree(self.paths.root)
+                _rmtree_force(self.paths.root)
             except OSError as exc:
                 raise ProfileError(f"cannot remove session directory: {exc}") from exc
 
@@ -658,15 +659,21 @@ class SessionProfile:
         try:
             os.chmod(path, mode)
         except OSError as exc:
-            if os.geteuid() == 0:
+            geteuid = getattr(os, "geteuid", None)
+            if geteuid is not None and geteuid() == 0:
                 raise ProfileError(f"cannot chmod {path}: {exc}") from exc
         uid, gid = (0, 0) if root_owned else (self.uid, self.gid)
-        if root_owned and os.geteuid() != 0:
+        geteuid = getattr(os, "geteuid", None)
+        chown = getattr(os, "chown", None)
+        if geteuid is None or chown is None:
+            # Windows: ownership/ACL hardening is handled by the Windows backend.
+            return
+        if root_owned and geteuid() != 0:
             return
         try:
-            os.chown(path, uid, gid)
+            chown(path, uid, gid)
         except PermissionError as exc:
-            if os.geteuid() == 0:
+            if geteuid() == 0:
                 raise ProfileError(f"cannot chown {path}: {exc}") from exc
 
     def _verify(self) -> None:
@@ -689,6 +696,17 @@ class SessionProfile:
                 )
         if self._mounted and not self.mount_has_noswap(self.paths.root):
             raise ProfileError("session tmpfs lost its noswap option")
+
+
+def _rmtree_force(path: Path) -> None:
+    def onexc(func: Any, target: str, _exc: Exception) -> None:
+        try:
+            os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+        func(target)
+
+    shutil.rmtree(path, onexc=onexc)
 
 
 def _unescape_mount(value: str) -> str:

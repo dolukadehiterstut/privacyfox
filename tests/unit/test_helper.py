@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 
 import pytest
+import sys
+
+pytestmark = pytest.mark.skipif(sys.platform == 'win32', reason='Linux helper daemon tests (POSIX fcntl/pwd/getuid semantics)')
 import yaml
 
 from helpers import FakeRunner, make_xpi
@@ -19,6 +22,7 @@ from privacyfox.helper.daemon import (
     _validate_environment,
 )
 from privacyfox.util import sha256_file
+import sys
 
 
 def settings_for(tmp_path: Path, *, firefox: Path | None = None) -> Settings:
@@ -34,12 +38,14 @@ def settings_for(tmp_path: Path, *, firefox: Path | None = None) -> Settings:
 
 
 def test_validate_environment_filters_unknown_keys() -> None:
+    runtime = str(Path('/run/user/1000')) if sys.platform != 'win32' else str(Path('C:/run/user/1000'))
+    xauth = str(Path('/home/user/.Xauthority')) if sys.platform != 'win32' else str(Path('C:/home/user/.Xauthority'))
     result = _validate_environment(
         {
             "DISPLAY": ":0",
             "WAYLAND_DISPLAY": "wayland-0",
-            "XDG_RUNTIME_DIR": "/run/user/1000",
-            "XAUTHORITY": "/home/user/.Xauthority",
+            "XDG_RUNTIME_DIR": runtime,
+            "XAUTHORITY": xauth,
             "LD_PRELOAD": "/tmp/evil.so",
         }
     )
@@ -98,11 +104,12 @@ def test_remove_stale_session_dirs(tmp_path: Path) -> None:
     assert ("umount", "-l", str(tmp_path / "0123abcd")) in runner.commands
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Linux helper daemon uses POSIX uid/fcntl semantics')
 def test_helper_ping_and_status(tmp_path: Path) -> None:
     stdout = io.StringIO()
     server = HelperServer(
         settings_for(tmp_path),
-        uid=os.getuid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
         stdin=io.StringIO(),
         stdout=stdout,
     )
@@ -114,11 +121,12 @@ def test_helper_ping_and_status(tmp_path: Path) -> None:
     assert lines[1]["result"]["state"] == "idle"
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Linux helper daemon uses POSIX uid/fcntl semantics')
 def test_helper_unknown_command(tmp_path: Path) -> None:
     stdout = io.StringIO()
     server = HelperServer(
         settings_for(tmp_path),
-        uid=os.getuid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
         stdin=io.StringIO(),
         stdout=stdout,
     )
@@ -128,6 +136,7 @@ def test_helper_unknown_command(tmp_path: Path) -> None:
     assert "unknown command" in response["error"]
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Linux helper daemon uses POSIX uid/fcntl semantics')
 def test_helper_start_without_firefox_fails(tmp_path: Path) -> None:
     profiles = tmp_path / "profiles"
     profiles.mkdir()
@@ -149,7 +158,7 @@ def test_helper_start_without_firefox_fails(tmp_path: Path) -> None:
     stdout = io.StringIO()
     server = HelperServer(
         settings_for(tmp_path),
-        uid=os.getuid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
         stdin=io.StringIO(),
         stdout=stdout,
     )

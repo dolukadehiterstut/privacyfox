@@ -30,8 +30,8 @@ def test_prepare_writes_ephemeral_profile(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=runner,
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         require_verifier=False,
     )
     session.prepare(mount=False)
@@ -69,8 +69,8 @@ def test_prepare_installs_verifier_and_native_manifest(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=runner,
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         verifier_xpi=verifier,
         verifier_sha256=None,
         require_verifier=True,
@@ -95,8 +95,8 @@ def test_prepare_requires_verifier_when_configured(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=FakeRunner(),
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         require_verifier=True,
         verifier_xpi=None,
     )
@@ -114,8 +114,8 @@ def test_prepare_fails_when_native_host_missing(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=FakeRunner(),
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         verifier_xpi=verifier,
         require_verifier=True,
         require_signature=False,
@@ -132,8 +132,8 @@ def test_cleanup_removes_session(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=FakeRunner(),
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         require_verifier=False,
     )
     session.prepare(mount=False)
@@ -154,8 +154,8 @@ def test_mount_failure_raises(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=runner,
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         require_verifier=False,
     )
     with pytest.raises(ProfileError, match=r"cannot mount session tmpfs|noswap"):
@@ -213,8 +213,8 @@ def test_prepare_writes_coherent_persona(tmp_path: Path) -> None:
         paths=paths,
         profile=profile,
         runner=FakeRunner(),
-        uid=os.getuid(),
-        gid=os.getgid(),
+        uid=getattr(os, 'getuid', lambda: 1000)(),
+        gid=getattr(os, 'getgid', lambda: 1000)(),
         require_verifier=False,
         persona=persona,
     )
