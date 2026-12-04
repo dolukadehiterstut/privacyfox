@@ -14,9 +14,9 @@ class PrivacyFoxWfpEnforcer {
     const uint FWP_UINT16 = 2;
     const uint FWP_UINT8 = 1;
     const uint FWP_EMPTY = 0;
+    const uint FWP_BYTE_ARRAY16_TYPE = 11;
     const uint FWP_BYTE_BLOB_TYPE = 12;
     const uint FWP_MATCH_EQUAL = 0;
-    const uint FWP_CONDITION_FLAG_IS_LOOPBACK = 0x00000001;
 
     static Guid ProviderKey = new Guid("d6f5d8b1-7d6a-4c8e-8d33-8d9d2c5b1001");
     static Guid SublayerKey = new Guid("d6f5d8b1-7d6a-4c8e-8d33-8d9d2c5b1002");
@@ -230,10 +230,10 @@ class PrivacyFoxWfpEnforcer {
         if (r != 0) return "FwpmGetAppIdFromFileName0 failed: 0x" + r.ToString("x8");
 
         string e;
-        // Allow loopback for Firefox multiprocess IPC
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v4", 0x3000);
+        // Allow localhost for Firefox internal IPC (narrow: 127.0.0.1 / ::1 only).
+        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWP_ACTION_PERMIT, "127.0.0.1", 0, false, "allow loopback v4 127.0.0.1", 0x3000);
         if (e != null) return e;
-        e = AddFilter(FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWP_ACTION_PERMIT, null, 0, true, "allow loopback v6", 0x3000);
+        e = AddFilterV6Loopback(FWP_ACTION_PERMIT, "allow loopback v6 ::1", 0x3000);
         if (e != null) return e;
 
         foreach (var item in allow) {
@@ -256,6 +256,57 @@ class PrivacyFoxWfpEnforcer {
         return "OK";
     }
 
+    static string AddFilterV6Loopback(uint actionType, string name, ulong weight) {
+        // Minimal ::1 allow using a 16-byte remote address condition.
+        var conds = new List<FWPM_FILTER_CONDITION0>();
+
+        var c0 = new FWPM_FILTER_CONDITION0();
+        c0.fieldKey = FWPM_CONDITION_ALE_APP_ID;
+        c0.matchType = FWP_MATCH_EQUAL;
+        c0.conditionValue.type = FWP_BYTE_BLOB_TYPE;
+        c0.conditionValue.value.byteBlob = appIdBlobPtr;
+        conds.Add(c0);
+
+        IntPtr ipBuf = Marshal.AllocHGlobal(16);
+        try {
+            for (int i = 0; i < 16; i++) Marshal.WriteByte(ipBuf, i, 0);
+            Marshal.WriteByte(ipBuf, 15, 1); // ::1
+
+            var c1 = new FWPM_FILTER_CONDITION0();
+            c1.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+            c1.matchType = FWP_MATCH_EQUAL;
+            c1.conditionValue.type = FWP_BYTE_ARRAY16_TYPE;
+            c1.conditionValue.value.byteArray16 = ipBuf;
+            conds.Add(c1);
+
+            int sz = Marshal.SizeOf(typeof(FWPM_FILTER_CONDITION0));
+            IntPtr arr = Marshal.AllocHGlobal(sz * conds.Count);
+            try {
+                for (int i = 0; i < conds.Count; i++) Marshal.StructureToPtr(conds[i], arr + (i * sz), false);
+                var f = new FWPM_FILTER0();
+                f.displayData = new FWPM_DISPLAY_DATA0 { name = name, description = "privacyfox" };
+                f.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V6;
+                f.subLayerKey = SublayerKey;
+                f.weight.type = FWP_EMPTY;
+                f.numFilterConditions = (uint)conds.Count;
+                f.filterCondition = arr;
+                f.action.type = actionType;
+                ulong id;
+                uint r = FwpmFilterAdd0(engine, ref f, IntPtr.Zero, out id);
+                if (r != 0) return "FwpmFilterAdd0(" + name + ") failed: 0x" + r.ToString("x8");
+                Console.WriteLine("FILTER_OK " + name + " id=" + id);
+                return null;
+            }
+            finally {
+                for (int i = 0; i < conds.Count; i++) Marshal.DestroyStructure(arr + (i * sz), typeof(FWPM_FILTER_CONDITION0));
+                Marshal.FreeHGlobal(arr);
+            }
+        }
+        finally {
+            Marshal.FreeHGlobal(ipBuf);
+        }
+    }
+
     static string AddFilter(Guid layer, uint actionType, string ip, ushort port, bool loopbackOnly, string name, ulong weight) {
         var conds = new List<FWPM_FILTER_CONDITION0>();
 
@@ -268,13 +319,7 @@ class PrivacyFoxWfpEnforcer {
         conds.Add(c0);
 
         if (loopbackOnly) {
-            // FWPM_CONDITION_FLAGS is a bitmask; use FLAGS_ALL_SET.
-            var c = new FWPM_FILTER_CONDITION0();
-            c.fieldKey = FWPM_CONDITION_FLAGS;
-            c.matchType = 4; // FWP_MATCH_FLAGS_ALL_SET
-            c.conditionValue.type = FWP_UINT32;
-            c.conditionValue.value.uint32 = FWP_CONDITION_FLAG_IS_LOOPBACK;
-            conds.Add(c);
+            // Intentionally unused: loopback flag condition not reliable across systems.
         }
 
         if (!string.IsNullOrEmpty(ip)) {
@@ -286,12 +331,14 @@ class PrivacyFoxWfpEnforcer {
             c1.conditionValue.value.uint32 = ipNum;
             conds.Add(c1);
 
-            var c2 = new FWPM_FILTER_CONDITION0();
-            c2.fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
-            c2.matchType = FWP_MATCH_EQUAL;
-            c2.conditionValue.type = FWP_UINT16;
-            c2.conditionValue.value.uint16 = port;
-            conds.Add(c2);
+            if (port > 0) {
+                var c2 = new FWPM_FILTER_CONDITION0();
+                c2.fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+                c2.matchType = FWP_MATCH_EQUAL;
+                c2.conditionValue.type = FWP_UINT16;
+                c2.conditionValue.value.uint16 = port;
+                conds.Add(c2);
+            }
         }
 
         int sz = Marshal.SizeOf(typeof(FWPM_FILTER_CONDITION0));
