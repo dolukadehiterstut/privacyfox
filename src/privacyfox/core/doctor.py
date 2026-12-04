@@ -517,15 +517,43 @@ def _check_runtime(settings: Settings) -> CheckResult:
     )
 
 
-def _check_helper(settings: Settings) -> CheckResult:
-    helper = settings.helper_path
-    if os.name == 'nt':
+def _check_windows_service() -> CheckResult:
+    try:
+        from privacyfox.platforms.windows.service_client import get_status
+    except Exception as exc:
         return CheckResult(
             "windows service",
             CheckStatus.WARN,
-            "native Windows service/WFP backend is not installed (preview mode only)",
-            "a future Windows build will install a signed privacyFox service; do not rely on preview mode for network enforcement",
+            f"service client unavailable: {exc}",
+            "Windows service/WFP backend is under development; preview mode has no network enforcement",
         )
+    try:
+        status = get_status(timeout_ms=1000)
+    except Exception as exc:
+        return CheckResult(
+            "windows service",
+            CheckStatus.WARN,
+            f"service not reachable ({exc})",
+            "install/start the privacyFox Windows service; preview mode remains non-protective",
+        )
+    if status.wfp_ready:
+        return CheckResult(
+            "windows service",
+            CheckStatus.OK,
+            f"{status.service} v{status.version} (protocol {status.protocol_version}, enforcement={status.enforcement})",
+        )
+    return CheckResult(
+        "windows service",
+        CheckStatus.WARN,
+        f"{status.service} v{status.version} reachable but not enforcing (enforcement={status.enforcement})",
+        status.message or "WFP enforcement is not implemented/enabled yet; do not treat sessions as protected",
+    )
+
+
+def _check_helper(settings: Settings) -> CheckResult:
+    helper = settings.helper_path
+    if os.name == 'nt':
+        return _check_windows_service()
     if not helper.is_file():
         return CheckResult(
             "privileged helper",
