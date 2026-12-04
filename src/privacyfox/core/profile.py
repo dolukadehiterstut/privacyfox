@@ -1,4 +1,4 @@
-"""The ephemeral Firefox profile on a private tmpfs.
+﻿"""The ephemeral Firefox profile on a private tmpfs.
 
 Every session gets a fresh mount of ``tmpfs`` with ``noswap``.  The mount is
 the only place Firefox can write: home, profile, cache, runtime, tmp and
@@ -20,6 +20,7 @@ import logging
 import os
 import random
 import shutil
+import time
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -337,11 +338,26 @@ class SessionProfile:
     def cleanup(self) -> None:
         if self._mounted or self.is_mounted(self.paths.root):
             self.unmount()
-        if self.paths.root.exists():
+        if not self.paths.root.exists():
+            return
+        last_exc: OSError | None = None
+        for attempt in range(3):
             try:
                 _rmtree_force(self.paths.root)
+                return
             except OSError as exc:
-                raise ProfileError(f"cannot remove session directory: {exc}") from exc
+                last_exc = exc
+                # Windows can keep profile files briefly locked after Firefox exits.
+                if os.name == "nt" and attempt < 2:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+        if os.name == "nt" and self.paths.root.exists():
+            # Best-effort cleanup on Windows preview; do not crash the session stop path.
+            _LOG.warning("could not fully remove session directory %s: %s", self.paths.root, last_exc)
+            return
+        if last_exc is not None:
+            raise ProfileError(f"cannot remove session directory: {last_exc}") from last_exc
 
     # ------------------------------------------------------------------
     # tmpfs
@@ -716,3 +732,4 @@ def _unescape_mount(value: str) -> str:
         .replace("\\012", "\n")
         .replace("\\134", "\\")
     )
+

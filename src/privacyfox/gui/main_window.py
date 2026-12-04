@@ -112,7 +112,13 @@ class MainWindow(QMainWindow):
         self._uptime_timer.start()
 
         self._log("privacyFox is ready. The kill switch closes before Firefox starts.")
-        if self.settings.sandbox == "none":
+        if os.name == "nt":
+            self._log(
+                "Windows native WFP kill-switch/DNS/IPv6 enforcement is not active in this build yet. "
+                "Do not treat sessions as protected until the Windows service is installed and verified.",
+                "warning",
+            )
+        elif self.settings.sandbox == "none":
             self._log(
                 "WARNING: bubblewrap filesystem sandbox is disabled; the real home "
                 "directory is not hidden from Firefox.",
