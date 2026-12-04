@@ -86,7 +86,7 @@ def run_windows_preview(settings: Settings, profile: ExtensionProfile) -> int:
         "--new-instance",
         (paths.profile / "homepage.html").as_uri(),
     ]
-    print(f"Starting Firefox profile: {paths.profile}", flush=True)
+    print(f"Starting Firefox profile (NOT network-enforced): {paths.profile}", flush=True)
     proc = subprocess.Popen(args, env=env)
     try:
         return proc.wait()

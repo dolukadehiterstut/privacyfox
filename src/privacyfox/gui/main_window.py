@@ -384,7 +384,10 @@ class MainWindow(QMainWindow):
         if profile is None:
             QMessageBox.warning(self, "No profile", "Select an extension profile first.")
             return
-        self._log(f"Requesting a protected session for {profile.name}.")
+        if os.name == "nt":
+            self._log(f"Requesting Windows session for {profile.name} (NOT network-enforced until WFP service is active).")
+        else:
+            self._log(f"Requesting a protected session for {profile.name}.")
         self.start_button.setEnabled(False)
         self._set_local_status(
             SessionState.PREPARING, "Waiting for the privileged helper…"
