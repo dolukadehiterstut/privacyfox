@@ -83,7 +83,35 @@ class DoctorReport:
         return "\n".join(lines)
 
 
-def _check_privileges(euid: int) -> CheckResult:
+def _check_privileges(euid: int | None) -> CheckResult:
+    if euid is None:
+        if os.name == "nt":
+            is_admin = False
+            try:
+                import ctypes  # local import: Windows-only
+
+                is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+            except Exception:
+                return CheckResult(
+                    "privileges",
+                    CheckStatus.WARN,
+                    "could not determine Windows privilege level",
+                    "run the GUI as a normal desktop user; privileged operations should use a dedicated service",
+                )
+            if is_admin:
+                return CheckResult(
+                    "privileges",
+                    CheckStatus.WARN,
+                    "running as Administrator",
+                    "run the GUI as a normal desktop user; use the Windows service for privileged operations",
+                )
+            return CheckResult("privileges", CheckStatus.OK, "unprivileged desktop user")
+        return CheckResult(
+            "privileges",
+            CheckStatus.WARN,
+            "could not determine privilege level",
+            "run as a normal desktop user",
+        )
     if euid == 0:
         return CheckResult(
             "privileges",
@@ -480,7 +508,11 @@ def run_checks(
     """
 
     checks: list[CheckResult] = []
-    checks.append(_check_privileges(os.geteuid() if euid is None else euid))
+    resolved_euid = euid
+    if resolved_euid is None:
+        geteuid = getattr(os, "geteuid", None)
+        resolved_euid = int(geteuid()) if geteuid is not None else None
+    checks.append(_check_privileges(resolved_euid))
     checks.extend(_check_programs())
     checks.append(_check_sandbox(settings))
     checks.append(_check_display(os.environ if environment is None else environment))
