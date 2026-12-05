@@ -12,6 +12,11 @@ from privacyfox.config import Settings, resolve_profile
 from privacyfox.core.profile import SessionProfile, select_persona
 from privacyfox.errors import ConfigError, ProfileError
 from privacyfox.models import ExtensionProfile, SessionPaths
+from privacyfox.platforms.windows.firefox_process import (
+    firefox_launch_args,
+    terminate_firefox_for_profile,
+    wait_for_firefox_exit,
+)
 from privacyfox.util import find_firefox, new_session_id
 
 
@@ -95,6 +100,10 @@ def run_windows_wfp_session(settings: Settings, profile: ExtensionProfile) -> in
     )
     session.prepare(mount=False)
     _write_windows_homepage(paths)
+    homepage = paths.profile / "homepage.html"
+    if not homepage.is_file():
+        session.cleanup()
+        raise ProfileError("session homepage is missing; refusing to launch Firefox")
 
     allow_arg = ",".join(allow)
     cmd = [str(enforcer), "--app", str(firefox), "--allow", allow_arg]
@@ -121,24 +130,20 @@ def run_windows_wfp_session(settings: Settings, profile: ExtensionProfile) -> in
             "TMPDIR": str(paths.tmp),
             "MOZ_CRASHREPORTER_DISABLE": "1",
         })
-        args = [
-            str(firefox),
-            "--profile",
-            str(paths.profile),
-            "--no-remote",
-            "--new-instance",
-            (paths.profile / "homepage.html").as_uri(),
-        ]
+        args = firefox_launch_args(firefox, paths.profile, homepage.as_uri())
         print(f"Starting Firefox profile (WFP-enforced): {paths.profile}", flush=True)
         ff = subprocess.Popen(args, env=env)
         try:
-            return ff.wait()
+            return wait_for_firefox_exit(ff, paths.profile)
         except KeyboardInterrupt:
             ff.terminate()
             try:
                 ff.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 ff.kill()
+            # Remove the browser before the WFP filters are torn down; never
+            # leave an unprotected Firefox running.
+            terminate_firefox_for_profile(paths.profile)
             return 130
     finally:
         try:
@@ -204,18 +209,31 @@ def _write_windows_homepage(paths: SessionPaths) -> None:
     try:
         page = paths.profile / "homepage.html"
         if not page.exists():
-            return
+            source = Path(__file__).resolve().parents[2] / "data" / "homepage.html"
+            if source.is_file():
+                page.write_bytes(source.read_bytes())
+            else:
+                page.write_text(
+                    "<!doctype html><html><head><meta charset='utf-8'>"
+                    "<title>privacyFox</title></head><body></body></html>",
+                    encoding="utf-8",
+                )
         html = page.read_text(encoding="utf-8", errors="replace")
         banner = (
             "<div style='margin:16px;padding:12px 14px;border:1px solid #b45309;"
             "background:#3a2a00;color:#fde68a;font:14px sans-serif;border-radius:8px'>"
             "<strong>Windows WFP mode:</strong> Firefox app traffic is default-blocked by WFP; "
             "only pinned profile endpoints are allowed. DNS/IPv6 blocked for Firefox. "
-            "This is still under development and not equivalent to Linux namespace isolation.</div>"
+            "This is still under development and not equivalent to Linux namespace "
+            "isolation.</div>"
         )
         if "<body>" in html:
-            page.write_text(html.replace("<body>", "<body>" + banner, 1), encoding="utf-8")
+            page.write_text(
+                html.replace("<body>", "<body>" + banner, 1),
+                encoding="utf-8",
+            )
     except Exception:
+        # Homepage is non-security-critical; session launch has its own hard check.
         pass
 
 

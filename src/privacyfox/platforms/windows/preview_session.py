@@ -9,6 +9,11 @@ from privacyfox.config import Settings, resolve_profile
 from privacyfox.core.profile import SessionProfile, select_persona
 from privacyfox.errors import ConfigError, ProfileError
 from privacyfox.models import ExtensionProfile, SessionPaths
+from privacyfox.platforms.windows.firefox_process import (
+    firefox_launch_args,
+    terminate_firefox_for_profile,
+    wait_for_firefox_exit,
+)
 from privacyfox.util import find_firefox, new_session_id
 
 _LOG = logging.getLogger(__name__)
@@ -78,24 +83,22 @@ def run_windows_preview(settings: Settings, profile: ExtensionProfile) -> int:
         }
     )
 
-    args = [
-        str(firefox),
-        "--profile",
-        str(paths.profile),
-        "--no-remote",
-        "--new-instance",
-        (paths.profile / "homepage.html").as_uri(),
-    ]
+    homepage = paths.profile / "homepage.html"
+    if not homepage.is_file():
+        session.cleanup()
+        raise ProfileError("session homepage is missing; refusing to launch Firefox")
+    args = firefox_launch_args(firefox, paths.profile, homepage.as_uri())
     print(f"Starting Firefox profile (NOT network-enforced): {paths.profile}", flush=True)
     proc = subprocess.Popen(args, env=env)
     try:
-        return proc.wait()
+        return wait_for_firefox_exit(proc, paths.profile)
     except KeyboardInterrupt:
         proc.terminate()
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        terminate_firefox_for_profile(paths.profile)
         return 130
     finally:
         try:
@@ -109,18 +112,28 @@ def _write_windows_homepage(paths: SessionPaths, profile: ExtensionProfile) -> N
     try:
         page = paths.profile / "homepage.html"
         if not page.exists():
-            return
+            source = Path(__file__).resolve().parents[2] / "data" / "homepage.html"
+            if source.is_file():
+                page.write_bytes(source.read_bytes())
+            else:
+                page.write_text(
+                    "<!doctype html><html><head><meta charset='utf-8'>"
+                    "<title>privacyFox</title></head><body></body></html>",
+                    encoding="utf-8",
+                )
         html = page.read_text(encoding="utf-8", errors="replace")
         banner = (
             "<div style='margin:16px;padding:12px 14px;border:1px solid #f59e0b;"
             "background:#3a2a00;color:#fde68a;font:14px sans-serif;border-radius:8px'>"
-            "<strong>Windows preview mode:</strong> no WFP kill-switch, DNS, or IPv6 enforcement is active. "
-            "This session is NOT protected like the Linux backend.</div>"
+            "<strong>Windows preview mode:</strong> no WFP kill-switch, DNS, or IPv6 "
+            "enforcement is active. This session is NOT protected like the Linux "
+            "backend.</div>"
         )
         if "<body>" in html:
             html = html.replace("<body>", "<body>" + banner, 1)
             page.write_text(html, encoding="utf-8")
     except Exception:
+        # Homepage is non-security-critical; launch has its own hard check.
         pass
 
 

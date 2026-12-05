@@ -15,6 +15,7 @@ import sys
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -22,6 +23,11 @@ from privacyfox.config import Settings
 from privacyfox.errors import PrivacyFoxError
 from privacyfox.helper.client import HelperClient
 from privacyfox.models import SessionState, StatusSnapshot, VerificationResult
+from privacyfox.platforms.windows.firefox_process import (
+    firefox_launch_args,
+    terminate_firefox_for_profile,
+    wait_for_firefox_exit,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -64,6 +70,7 @@ class HelperBridge(QObject):
         self._closing = False
         self._preview_proc: subprocess.Popen[str] | None = None
         self._preview_profile = None
+        self._preview_profile_path: Path | None = None
         self._preview_started_at: datetime | None = None
 
     # ------------------------------------------------------------------
@@ -298,6 +305,12 @@ class HelperBridge(QObject):
         )
         session.prepare(mount=False)
         self._write_windows_homepage(paths)
+        homepage = paths.profile / "homepage.html"
+        if not homepage.is_file():
+            session.cleanup()
+            raise PrivacyFoxError(
+                "session homepage is missing; refusing to launch Firefox"
+            )
 
         repo_root = Path(__file__).resolve().parents[3]
         enforcer = repo_root / "windows" / "service-cs" / "PrivacyFoxWfpEnforcer.exe"
@@ -363,16 +376,11 @@ class HelperBridge(QObject):
             "TMPDIR": str(paths.tmp),
             "MOZ_CRASHREPORTER_DISABLE": "1",
         })
-        args = [
-            str(firefox),
-            "--profile", str(paths.profile),
-            "--no-remote",
-            "--new-instance",
-            (paths.profile / "homepage.html").as_uri(),
-        ]
+        args = firefox_launch_args(firefox, paths.profile, homepage.as_uri())
         proc = subprocess.Popen(args, env=env)
         self._preview_proc = proc
         self._preview_profile = resolved
+        self._preview_profile_path = paths.profile
         self._preview_started_at = datetime.now(UTC)
         self._preview_session = session
         self.status_changed.emit(
@@ -384,7 +392,12 @@ class HelperBridge(QObject):
                 started_at=self._preview_started_at,
             )
         )
-        self._spawn(lambda: self._monitor_windows_preview(proc, session, self._preview_enforcer), "pf-win-wfp-monitor")
+        self._spawn(
+            lambda: self._monitor_windows_preview(
+                proc, session, self._preview_enforcer, paths.profile
+            ),
+            "pf-win-wfp-monitor",
+        )
 
     def _read_log(self, path) -> str:
         try:
@@ -416,33 +429,12 @@ class HelperBridge(QObject):
         except Exception:
             pass
 
-    def _monitor_windows_preview(self, proc, session) -> None:
-        proc.wait()
+    def _monitor_windows_preview(self, proc, session, enforcer=None, profile_dir=None) -> None:
+        wait_for_firefox_exit(proc, profile_dir or "")
         with self._state_lock:
             if self._preview_proc is proc:
                 self._preview_proc = None
-        try:
-            session.cleanup()
-        except Exception as exc:
-            self.log_message.emit(f"Cleanup warning: {exc}", "warning")
-        self.status_changed.emit(StatusSnapshot(state=SessionState.IDLE, message="Windows preview session closed"))
-
-    def _stop_windows_preview(self) -> None:
-        proc = self._preview_proc
-        enforcer = getattr(self, "_preview_enforcer", None)
-        if proc is None and enforcer is None:
-            self.status_changed.emit(StatusSnapshot(state=SessionState.IDLE, message="Ready"))
-            return
-        self.status_changed.emit(StatusSnapshot(state=SessionState.STOPPING, message="Stopping Windows session and removing WFP filters..."))
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
+            self._preview_profile_path = None
         if enforcer is not None and enforcer.poll() is None:
             try:
                 enforcer.terminate()
@@ -452,7 +444,53 @@ class HelperBridge(QObject):
                     enforcer.kill()
                 except Exception:
                     pass
-        # monitor thread will emit IDLE and cleanup
+        try:
+            session.cleanup()
+        except Exception as exc:
+            self.log_message.emit(f"Cleanup warning: {exc}", "warning")
+        self.status_changed.emit(
+            StatusSnapshot(
+                state=SessionState.IDLE,
+                message="Windows session closed; WFP filters removed (if active).",
+            )
+        )
+
+    def _stop_windows_preview(self) -> None:
+        proc = self._preview_proc
+        enforcer = getattr(self, "_preview_enforcer", None)
+        profile_path = getattr(self, "_preview_profile_path", None)
+        if proc is None and enforcer is None:
+            self.status_changed.emit(StatusSnapshot(state=SessionState.IDLE, message="Ready"))
+            return
+        self.status_changed.emit(
+            StatusSnapshot(
+                state=SessionState.STOPPING,
+                message="Stopping Windows session and removing WFP filters...",
+            )
+        )
+        # Terminate the launcher/browser first. The monitor thread owns enforcer
+        # teardown + profile cleanup so filters stay active until Firefox is gone.
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if profile_path is not None:
+            terminate_firefox_for_profile(profile_path)
+        # If there is no monitor-owned process (edge case), tear down enforcer.
+        if proc is None and enforcer is not None and enforcer.poll() is None:
+            try:
+                enforcer.terminate()
+                enforcer.wait(timeout=5)
+            except Exception:
+                try:
+                    enforcer.kill()
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------
     # Internals
